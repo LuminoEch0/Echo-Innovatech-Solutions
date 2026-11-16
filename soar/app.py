@@ -25,7 +25,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 # rule map: alertname -> action set (arch design table 5.3 / 6.2)
 RULES = {
     "ssh-bruteforce":     {"actions": ["notify", "record", "block"]},
-    "pfsense-deny-flood": {"actions": ["notify", "record"]},  # on-prem attacker: NACL can't reach
+    "pfsense-deny-flood": {"actions": ["notify", "record"]},  # on-prem attacker block not applied
 }
 # never block: AWS VPC space, the pfSense gateway itself, loopback
 BLOCK_GUARD = ["10.0.", "172.16.2.1", "127.0.0.", "169.254.", "192.168."]
