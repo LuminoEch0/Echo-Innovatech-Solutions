@@ -1,0 +1,14 @@
+# Rendered by Ansible workspace_address — the clone's permanent address.
+# The shared bootstrap .50 config that shipped in the template is
+# superseded by this file; delete 50-workspace.yaml.bak if present.
+network:
+  version: 2
+  ethernets:
+    {{ nic_name | default('ens160') }}:
+      dhcp4: false
+      addresses: [{{ permanent_ip }}/24]
+      routes:
+        - to: default
+          via: 172.16.20.1
+      nameservers:
+        addresses: [172.16.20.1]

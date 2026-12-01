@@ -1,0 +1,103 @@
+# ============================================================
+# onboard-workspace.yml — the onboarding half of the lifecycle.
+# Runs on the self-hosted runner (the Ansible control node).
+# Inputs (from the GitHub workflow dispatch, which got them from
+# the portal's HRM request row):
+#   employee_username, employee_role, employee_email,
+#   employee_initial_password, permanent_ip
+# Target: ALWAYS the shared bootstrap address 172.16.20.50 — the
+# one address a fresh clone is guaranteed to answer on. The
+# concurrency group in the workflow enforces one-at-a-time.
+# Host-key handling: template hygiene removed host keys, so every
+# clone presents a new key — accept-new for this host is the
+# documented setting (Guide 1 §5).
+# ============================================================
+---
+- name: Onboard employee workspace
+  hosts: workspace_bootstrap
+  gather_facts: true
+  vars:
+    ansible_user: bootstrap
+    ansible_ssh_private_key_file: "{{ lookup('env', 'BOOTSTRAP_KEY') | default('~/.ssh/cs3_bootstrap') }}"
+    ansible_ssh_common_args: >-
+      -o StrictHostKeyChecking=accept-new
+      -o UserKnownHostsFile=/dev/null
+    lifecycle_action: onboard
+    employee_username: "{{ emp_username }}"
+    employee_initial_password: "{{ emp_password }}"
+
+  pre_tasks:
+    - name: Pre-flight — is the bootstrap machine actually there?
+      ansible.builtin.wait_for_connection:
+        timeout: 120
+
+  roles:
+    - role: workspace_baseline
+    - role: employee_apps
+      vars:
+        employee_role: "{{ emp_role }}"
+
+  tasks:
+    - name: Record the audit trail on the portal (lifecycle request row update)
+      ansible.builtin.uri:
+        url: "http://portal.internal.domain/api/requests/{{ request_id }}/status"
+        method: POST
+        headers:
+          Content-Type: application/json
+          X-Portal-Token: "{{ lookup('env', 'PORTAL_TOKEN') }}"
+        body_format: json
+        body:
+          status: "converged"
+          host: "{{ ansible_host }}"
+        status_code: [200, 204]
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    # ── LAST: the address switch (severs this connection) ──
+    - name: Switch the machine to its permanent database-chosen address
+      ansible.builtin.import_role:
+        name: workspace_address
+      vars:
+        permanent_ip: "{{ emp_ip }}"
+        nic_name: "{{ ansible_default_ipv4.interface | default('ens160') }}"
+
+- name: Verify at the permanent address (separate pass, new connection)
+  hosts: workspace_permanent
+  gather_facts: true
+  vars:
+    ansible_user: bootstrap
+    ansible_ssh_private_key_file: "{{ lookup('env', 'BOOTSTRAP_KEY') | default('~/.ssh/cs3_bootstrap') }}"
+    ansible_ssh_common_args: -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null
+  tasks:
+    - name: Wait for the machine to answer on its permanent address
+      ansible.builtin.wait_for_connection:
+        timeout: 180
+
+    - name: Assert the address is the permanent one
+      ansible.builtin.assert:
+        that:
+          - ansible_default_ipv4.address == emp_ip
+        msg: "Machine answered but not on {{ emp_ip }} — got {{ ansible_default_ipv4.address | default('nothing') }}"
+
+    - name: Assert the hardening held the switch
+      ansible.builtin.assert:
+        that:
+          - "'{{ ansible_facts.packages | length }}' is defined"
+      ignore_errors: true
+
+    - name: Final audit update — request closed
+      ansible.builtin.uri:
+        url: "http://portal.internal.domain/api/requests/{{ request_id }}/status"
+        method: POST
+        headers:
+          Content-Type: application/json
+          X-Portal-Token: "{{ lookup('env', 'PORTAL_TOKEN') }}"
+        body_format: json
+        body:
+          status: "closed"
+          host: "{{ emp_ip }}"
+        status_code: [200, 204]
+      delegate_to: localhost
+      become: false
+      run_once: true

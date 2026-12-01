@@ -11,6 +11,9 @@ env:
   AWS_REGION: eu-central-1
   DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
   TUNNEL_PSK: ${{ secrets.TUNNEL_PSK }}
+  KEYCLOAK_CLIENT_SECRET: ${{ secrets.KEYCLOAK_CLIENT_SECRET }}
+  GITHUB_PAT: ${{ secrets.CS3_GITHUB_PAT }}
+  CS3_PORTAL_TOKEN: ${{ secrets.CS3_PORTAL_TOKEN }}
 
 jobs:
   validate:
@@ -103,3 +106,52 @@ jobs:
           aws ecs update-service --cluster cs2-soar --service cs2-soar --force-new-deployment
 
 # -replace="aws_instance.tunnel" -replace="aws_instance.monitoring_server" -replace="aws_instance.vpn_server"
+
+  portal-image:
+    name: "6 · Portal image + k3s rollout"
+    runs-on: [self-hosted, Linux, X64]
+    needs: [apply]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::416291743382:role/app-github-deployer
+          aws-region: eu-central-1
+
+      - name: Build and push portal image
+        run: |
+          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          ECR=$ACCOUNT.dkr.ecr.eu-central-1.amazonaws.com
+          aws ecr get-login-password | docker login --username AWS --password-stdin $ECR
+          aws ecr create-repository --repository-name cs3/portal --region eu-central-1 2>/dev/null || true
+          docker build -t $ECR/cs3/portal:latest portal/
+          docker push $ECR/cs3/portal:latest
+
+      - name: Patch and apply the k3s manifests
+        env:
+          KUBECONFIG: /home/runner/.kube/cs3-k3s.config   # copied once from the server node (Build Notes)
+        run: |
+          set -e
+          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          ECR=$ACCOUNT.dkr.ecr.eu-central-1.amazonaws.com
+
+          # Fill the deploy-time values into the manifest before applying
+          MANIFEST=k8s/portal-deploy.yaml
+          sed -i "s|REPLACE_AT_DEPLOY/portal:latest|$ECR/cs3/portal:latest|" $MANIFEST
+
+          DB_PASSWORD=$(aws ssm get-parameter --name /cs3/hrm/db-password --with-decryption --query Parameter.Value --output text)
+          sed -i "s|DB_HOST: REPLACE_AT_DEPLOY|DB_HOST: $(aws rds describe-db-instances --db-instance-identifier cs3-hrm --query 'DBInstances[0].Endpoint.Address' --output text)|" $MANIFEST
+          sed -i "s|DB_PASSWORD: REPLACE_AT_DEPLOY|DB_PASSWORD: $DB_PASSWORD|" $MANIFEST
+
+          # The remaining REPLACE_AT_DEPLOY secrets come from GitHub env → kubectl patch
+          kubectl apply -f $MANIFEST
+          kubectl -n portal patch secret portal-env --type merge -p "
+          {"stringData":{
+            \"KEYCLOAK_CLIENT_SECRET\":\"$KEYCLOAK_CLIENT_SECRET\",
+            \"GITHUB_TOKEN\":\"$GITHUB_PAT\",
+            \"PORTAL_TOKEN\":\"$CS3_PORTAL_TOKEN\"
+          }}"
+          kubectl -n portal set image deployment/portal portal=$ECR/cs3/portal:latest
+          kubectl -n portal rollout status deployment/portal --timeout=180s
+
+

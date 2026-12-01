@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Offboard employee</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem}
+label{display:block;margin-top:1rem;font-weight:600}select{width:100%;padding:.5rem}
+button{margin-top:1.5rem;padding:.6rem 1.4rem;background:#dc2626;color:#fff;border:0;border-radius:6px}</style></head><body>
+<h1>Offboard an employee</h1>
+<form method="post">
+<label>Employee with a live workspace</label>
+<select name="employee_id">
+{% for e in live %}<option value="{{ e.id }}">{{ e.name }} — {{ e.role }} — {{ e.address }}</option>{% endfor %}
+</select>
+<button type="submit">Dispatch offboarding workflow</button>
+</form>
+<p>The workflow removes the role's applications, locks the account, disables the
+Keycloak user and releases the IP to the pool; deleting the VM in NetLab is the one
+manual step, recorded in the request row.</p>
+</body></html>

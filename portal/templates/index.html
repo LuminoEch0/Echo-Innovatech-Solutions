@@ -1,0 +1,19 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>CS3 HR Portal — Employees</title>
+<style>body{font-family:sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem}
+table{border-collapse:collapse;width:100%;margin-top:1rem}
+th,td{border:1px solid #ddd;padding:.5rem .75rem;text-align:left}
+th{background:#f5f5f5}.ok{color:#059669}.run{color:#b45309}</style></head><body>
+<h1>HR Portal — Employee Lifecycle</h1>
+<p>Signed in as <b>{{ user.preferred_username }}</b></p>
+<p><a href="/onboard">Onboard a new employee</a> · <a href="/offboard">Offboard an employee</a></p>
+<h2>Recent lifecycle requests</h2>
+<table>
+<tr><th>Employee</th><th>Kind</th><th>Status</th><th>Workspace IP</th><th>Created</th></tr>
+{% for r in requests %}
+<tr><td>{{ r.name }}</td><td>{{ r.kind }}</td>
+<td class="{{ 'ok' if r.status == 'closed' else 'run' }}">{{ r.status }}</td>
+<td>{{ r.address or '—' }}</td><td>{{ r.created_at }}</td></tr>
+{% endfor %}
+</table>
+</body></html>

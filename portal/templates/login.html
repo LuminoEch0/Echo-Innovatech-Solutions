@@ -1,0 +1,9 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>CS3 HR Portal</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:4rem auto;padding:0 1rem}
+a.btn{display:inline-block;background:#2563eb;color:#fff;padding:.6rem 1.2rem;border-radius:6px;text-decoration:none}</style>
+</head><body>
+<h1>HR Portal — Innovatech</h1>
+<p>Sign in with your Innovatech account (Keycloak).</p>
+<a class="btn" href="{{ keycloak }}/realms/innovatech/protocol/openid-connect/auth?client_id=portal&response_type=code&scope=openid&redirect_uri={{ request.url }}callback">Sign in</a>
+</body></html>

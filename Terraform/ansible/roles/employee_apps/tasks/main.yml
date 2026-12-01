@@ -1,0 +1,29 @@
+# ============================================================
+# employee_apps — REQ-NCA-P3-03: application deployment policy.
+# The role-to-package map is the single source the three systems
+# share (HRM role names = Keycloak groups = these map keys).
+# Declared states, idempotent, re-converged on every run.
+# ============================================================
+---
+- name: Assert the role exists in the map (fail loudly on a typo, not silently converge nothing)
+  ansible.builtin.assert:
+    that:
+      - employee_role in role_packages
+    msg: "Role '{{ employee_role }}' is not in the role_packages map — add it in group_vars or the playbook."
+
+- name: Apply the role's application set (present with state)
+  ansible.builtin.apt:
+    name: "{{ role_packages[employee_role].present | default([]) }}"
+    state: present
+    update_cache: true
+
+- name: Remove applications the role must NOT have (declared absent)
+  ansible.builtin.apt:
+    name: "{{ role_packages[employee_role].absent | default([]) }}"
+    state: absent
+
+- name: Offboarding — reverse map removes every application of the role
+  ansible.builtin.apt:
+    name: "{{ role_packages[employee_role].present | default([]) }}"
+    state: absent
+  when: lifecycle_action | default('onboard') == 'offboard'

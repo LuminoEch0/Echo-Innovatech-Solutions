@@ -1,0 +1,158 @@
+# ============================================================
+# CS3 portal on k3s — namespace, secret (filled at deploy from SSM),
+# migration job, deployment, service, ingress + default-deny policy.
+# Applied by deploy.yml stage 6 with the runner's kubeconfig
+# (copied once from the server node — Build Notes).
+# ============================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: portal
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: portal-env
+  namespace: portal
+type: Opaque
+stringData:            # patched at deploy time by stage 6 (SSM/ECR fill-ins)
+  DB_HOST: REPLACE_AT_DEPLOY
+  DB_NAME: hrm
+  DB_USER: hrmadmin
+  DB_PASSWORD: REPLACE_AT_DEPLOY
+  KEYCLOAK_URL: https://keycloak.internal.domain:8443
+  KEYCLOAK_REALM: innovatech
+  KEYCLOAK_CLIENT_ID: portal
+  KEYCLOAK_CLIENT_SECRET: REPLACE_AT_DEPLOY
+  GITHUB_REPO: innovatech/cloud-environment
+  GITHUB_TOKEN: REPLACE_AT_DEPLOY
+  PORTAL_TOKEN: REPLACE_AT_DEPLOY
+---
+# One-shot schema migration (idempotent SQL) — run before the rollout
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hrm-schema-migrate
+  namespace: portal
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: psql
+          image: postgres:17-alpine
+          command: ["sh", "-c"]
+          args:
+            - |
+              PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -U "$DB_USER" -d "$DB_NAME" -f /schema.sql
+          envFrom:
+            - secretRef: { name: portal-env }
+          volumeMounts:
+            - name: schema
+              mountPath: /schema.sql
+              subPath: schema.sql
+      volumes:
+        - name: schema
+          configMap:
+            name: hrm-schema
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portal
+  namespace: portal
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: portal }
+  template:
+    metadata:
+      labels: { app: portal }
+    spec:
+      containers:
+        - name: portal
+          image: REPLACE_AT_DEPLOY/portal:latest
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - secretRef: { name: portal-env }
+          readinessProbe:
+            httpGet: { path: /, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: 8080 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: portal
+  namespace: portal
+spec:
+  selector: { app: portal }
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: portal
+  namespace: portal
+  annotations:
+    # k3s ships Traefik; the class name matches its default
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  rules:
+    - host: portal.internal.domain
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: portal
+                port: { number: 80 }
+---
+# Micro-segmentation (REQ-NCA-P3-06): default deny, then the named
+# allowances. One kubectl call shows the fabric to a reviewer.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: portal
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: portal-frontend-to-backend
+  namespace: portal
+spec:
+  podSelector:
+    matchLabels: { app: portal }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {}     # Traefik ingress controller in kube-system
+      ports: [{ protocol: TCP, port: 8080 }]
+  egress:
+    - to:                            # HRM RDS via the node subnet (5432)
+        - ipBlock: { cidr: 10.0.20.0/24 }
+      ports: [{ protocol: TCP, port: 5432 }]
+    - to:                            # Keycloak token endpoints
+        - ipBlock: { cidr: 10.0.50.0/24 }
+      ports: [{ protocol: TCP, port: 8443 }]
+    - to:                            # DNS inside the cluster
+        - namespaceSelector: {}
+      ports: [{ protocol: UDP, port: 53 }]
+    - to:                            # GitHub dispatches (via NAT)
+        - ipBlock: { cidr: 0.0.0.0/0 }
+      ports: [{ protocol: TCP, port: 443 }]

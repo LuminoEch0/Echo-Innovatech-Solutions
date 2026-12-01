@@ -1,0 +1,55 @@
+# ============================================================
+# offboard-workspace.yml — the offboarding half (REQ-NCA-P3-01
+# auditable inverse). Reaches the machine at its PERMANENT address
+# (known from the HRM row; the shared .50 is only for fresh clones).
+#   reverse map → lock account → Keycloak disable → VM delete is a
+#   manual/portal-adjacent step recorded in the HRM audit trail.
+# ============================================================
+---
+- name: Offboard employee workspace
+  hosts: workspace_permanent
+  gather_facts: true
+  vars:
+    ansible_user: bootstrap
+    ansible_ssh_private_key_file: "{{ lookup('env', 'BOOTSTRAP_KEY') | default('~/.ssh/cs3_bootstrap') }}"
+    ansible_ssh_common_args: -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null
+    lifecycle_action: offboard
+    employee_username: "{{ emp_username }}"
+
+  tasks:
+    - name: Wait for the machine at its permanent address
+      ansible.builtin.wait_for_connection:
+        timeout: 120
+
+    - name: Reverse the role's application set (employee_apps in offboard mode)
+      ansible.builtin.import_role:
+        name: employee_apps
+      vars:
+        employee_role: "{{ emp_role }}"
+
+    - name: Lock the employee account (workspace_baseline offboard task)
+      ansible.builtin.import_role:
+        name: workspace_baseline
+
+    - name: Audit update — machine converged-off
+      ansible.builtin.uri:
+        url: "http://portal.internal.domain/api/requests/{{ request_id }}/status"
+        method: POST
+        headers:
+          Content-Type: application/json
+          X-Portal-Token: "{{ lookup('env', 'PORTAL_TOKEN') }}"
+        body_format: json
+        body:
+          status: "offboarded-machine"
+          host: "{{ emp_ip }}"
+        status_code: [200, 204]
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+# Keycloak disable + address release + request close run from the
+# runner (localhost), not the target host — the machine may be deleted
+# right after. This is the part the workflow's python step performs:
+#   POST /api/requests/<id>/status {status: closed, released_ip: emp_ip}
+# The VM deletion itself is the operator's one manual vSphere step,
+# recorded in the request row (the design's honest manual boundary).

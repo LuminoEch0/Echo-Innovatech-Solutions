@@ -1,0 +1,24 @@
+# ============================================================
+# workspace_address — the deliberately LAST task family of the
+# onboarding playbook: rewrite the clone's netplan from the shared
+# bootstrap address (172.16.20.50) to the permanent address the
+# portal selected. Applying the address severs this playbook's own
+# SSH connection; that is why it runs last, followed by a separate
+# verification pass against the new address.
+# ============================================================
+---
+- name: Render the permanent-address netplan (machine-specific, never the template's)
+  ansible.builtin.template:
+    src: permanent-netplan.yaml.j2
+    dest: /etc/netplan/50-workspace.yaml
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Validate and switch to the permanent address (connection will drop — expected)
+  ansible.builtin.shell: |
+    netplan generate
+    nohup sh -c 'sleep 2; netplan apply' >/dev/null 2>&1 &
+  async: 1
+  poll: 0
+  changed_when: true

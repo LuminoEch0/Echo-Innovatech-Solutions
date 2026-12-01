@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Onboard employee</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem}
+label{display:block;margin-top:1rem;font-weight:600}
+input,select{width:100%;padding:.5rem;margin-top:.25rem;box-sizing:border-box}
+button{margin-top:1.5rem;padding:.6rem 1.4rem;background:#2563eb;color:#fff;border:0;border-radius:6px}
+.note{background:#fef3c7;padding:.75rem 1rem;border-radius:6px;margin-top:1rem;font-size:.9rem}</style></head><body>
+<h1>Onboard a new employee</h1>
+<form method="post">
+<label>Name</label><input name="name" required>
+<label>Username</label><input name="username" required pattern="[a-z0-9_-]+">
+<label>Email</label><input type="email" name="email" required>
+<label>HR role</label>
+<select name="role"><option>hr-admin</option><option>employee</option><option>developer</option></select>
+<label>Workspace IP — smallest free is preselected, overridable from the free list</label>
+<select name="workspace_ip">
+{% for ip in free %}<option value="{{ ip }}" {{ 'selected' if ip == default }}>{{ ip }}</option>{% endfor %}
+</select>
+<div class="note">Clone the workspace template in NetLab first (it boots at the shared
+bootstrap address <b>172.16.20.50</b>); the workflow finds it there and moves it to the
+chosen address as its final step.</div>
+<button type="submit">Dispatch onboarding workflow</button>
+</form>
+</body></html>

@@ -1,0 +1,156 @@
+# ============================================================
+# workspace_baseline — the hardening + identity convergence role
+# that every employee workspace receives on onboarding and every
+# scheduled re-run. Idempotent throughout: re-running after a
+# failure is the designed remediation (Architecture Doc §8).
+#
+# THE SUDO SCOPE (the exact gap that locked the template):
+# the bootstrap user needs MORE than apt: useradd, usermod, chpasswd,
+# systemctl (unattended-upgrades), ufw, tee to system files. With the
+# narrow allow-list that failed, and with the time-boxed root grant
+# the operator chose, the role re-asserts the full tool-set each run
+# so a template built without it still converges. When time permits,
+# replace `ALL` with the explicit binary list (see role README note).
+# ============================================================
+
+# ── main.yml ─────────────────────────────────────────────────
+---
+- name: Regenerate machine identity (host keys, machine-id) — first convergence of a clone
+  ansible.builtin.shell: |
+    rm -f /etc/ssh/ssh_host_* /etc/machine-id /var/lib/dbus/machine-id
+    ssh-keygen -A
+    systemd-machine-id-setup
+  args:
+    creates: /etc/.cs3_identity_done
+
+- name: Mark identity as regenerated
+  ansible.builtin.file:
+    path: /etc/.cs3_identity_done
+    state: touch
+    mode: "0600"
+
+- name: Assert bootstrap sudo scope is adequate for the role (fix the lock-out class of failure)
+  ansible.builtin.copy:
+    content: |
+      # Managed by Ansible (cs3 workspace_baseline) — the sudo scope
+      # the lifecycle requires. Editing by hand is reverted next run.
+      bootstrap ALL=(ALL) NOPASSWD: ALL
+      # Production path: narrow to /usr/sbin/useradd, /usr/sbin/usermod,
+      # /usr/bin/chpasswd, /usr/bin/systemctl, /usr/sbin/ufw, /usr/bin/apt
+    dest: /etc/sudoers.d/91-bootstrap-lifecycle
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "/usr/sbin/visudo -cf %s"
+
+- name: Harden SSH server-wide (key-only, no root)
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: "{{ item.re }}"
+    line: "{{ item.l }}"
+    validate: "/usr/sbin/sshd -t -f %s"
+  loop:
+    - { re: '^#?PasswordAuthentication.*', l: 'PasswordAuthentication no' }
+    - { re: '^#?PermitRootLogin.*',        l: 'PermitRootLogin no' }
+    - { re: '^#?KbdInteractiveAuthentication.*', l: 'KbdInteractiveAuthentication no' }
+  notify: restart ssh
+
+- name: Install hardening package set
+  ansible.builtin.apt:
+    name:
+      - ufw
+      - unattended-upgrades
+      - fail2ban
+      - auditd
+      - qemu-guest-agent
+    state: present
+    update_cache: true
+
+- name: Enable unattended security updates (20auto-upgrades)
+  ansible.builtin.copy:
+    src: 20auto-upgrades.j2
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    mode: "0644"
+
+- name: UFW default policies (deny in, allow out)
+  community.general.ufw:
+    direction: "{{ item.d }}"
+    policy: "{{ item.p }}"
+  loop:
+    - { d: incoming, p: deny }
+    - { d: outgoing, p: allow }
+    - { d: routed,   p: deny }
+
+- name: UFW allow SSH from the management network only
+  community.general.ufw:
+    rule: allow
+    direction: in
+    proto: tcp
+    from_ip: 172.16.2.0/24
+    to_port: 22
+    comment: "CS3 management SSH"
+
+- name: UFW allow DNS out (handled by default allow-out; keep explicit for audit)
+  community.general.ufw:
+    rule: allow
+    direction: out
+    proto: udp
+    to_port: 53
+    to_ip: 172.16.20.1
+    comment: "DNS via segment gateway"
+
+- name: Enable UFW
+  community.general.ufw:
+    state: enabled
+
+- name: Create the employee's Linux account
+  ansible.builtin.user:
+    name: "{{ employee_username }}"
+    shell: /bin/bash
+    groups: "sudo,{{ employee_group | default('employees') }}"
+    append: true
+    password_lock: true
+  when: employee_username is defined
+
+- name: Set the employee initial password (forces change at first login via chage)
+  ansible.builtin.shell: |
+    echo "{{ employee_username }}:{{ employee_initial_password }}" | chpasswd
+    chage -d 0 "{{ employee_username }}"
+  when: employee_username is defined
+  no_log: true
+
+- name: Lock account if offboarding (idempotent inverse)
+  ansible.builtin.user:
+    name: "{{ employee_username }}"
+    password_lock: true
+  when: employee_username is defined and lifecycle_action | default('onboard') == 'offboard'
+
+- name: Auditd enable and start
+  ansible.builtin.systemd:
+    name: auditd
+    state: started
+    enabled: true
+
+- name: Baseline audit rules (identity changes, sudo, logins)
+  ansible.builtin.copy:
+    content: |
+      -w /etc/passwd -p wa -k identity
+      -w /etc/group -p wa -k identity
+      -w /etc/sudoers -p wa -k sudoers
+      -w /etc/sudoers.d/ -p wa -k sudoers
+      -w /var/log/auth.log -p wa -k logins
+    dest: /etc/audit/rules.d/80-cs3-baseline.rules
+    owner: root
+    mode: "0640"
+  notify: reload audit rules
+
+- name: Ensure employee sudo via group works for the app-tier only (demo-friendly scope)
+  ansible.builtin.copy:
+    content: |
+      # Employees: no password for the role-scoped app commands only.
+      %employees ALL=(ALL) NOPASSWD: /usr/bin/apt, /usr/bin/apt-get
+    dest: /etc/sudoers.d/92-employees-scoped
+    owner: root
+    mode: "0440"
+    validate: "/usr/sbin/visudo -cf %s"

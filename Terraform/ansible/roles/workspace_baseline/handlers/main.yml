@@ -1,0 +1,9 @@
+---
+- name: restart ssh
+  ansible.builtin.service:
+    name: ssh
+    state: restarted
+
+- name: reload audit rules
+  ansible.builtin.command: augenrules --load
+  changed_when: false

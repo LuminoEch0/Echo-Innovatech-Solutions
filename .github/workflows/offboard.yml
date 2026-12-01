@@ -1,0 +1,105 @@
+# ============================================================
+# CS3 offboarding workflow — the auditable inverse. Disables the
+# Keycloak user, reverses the application map, locks the account,
+# releases the IP. Deleting the VM in NetLab is the one manual
+# step; the workflow records the request row's final state.
+# ============================================================
+name: offboard
+
+on:
+  workflow_dispatch:
+    inputs:
+      employee_name:
+        description: "Full name"
+        required: true
+      employee_id:
+        description: "HRM employee row id"
+        required: true
+      employee_role:
+        description: "HR role (reverse-map key)"
+        required: true
+      workspace_ip:
+        description: "Permanent IP of the live workspace"
+        required: true
+      request_id:
+        description: "HRM request row this run belongs to"
+        required: false
+        default: "0"
+
+concurrency:
+  group: cs3-lifecycle
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  BOOTSTRAP_KEY: ${{ secrets.CS3_BOOTSTRAP_KEY }}
+  PORTAL_TOKEN: ${{ secrets.CS3_PORTAL_TOKEN }}
+  KEYCLOAK_ADMIN_URL: https://keycloak.internal.domain:8443
+  KEYCLOAK_REALM: innovatech
+  KEYCLOAK_ADMIN: ${{ vars.KEYCLOAK_ADMIN }}
+  KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+
+jobs:
+  offboard:
+    name: "Deprovision account, applications, access"
+    runs-on: [self-hosted, Linux, X64]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Write the per-run workspace inventory (permanent address)
+        run: |
+          cat > ansible/inventory/workspaces.ini <<EOF
+          [workspace_permanent]
+          ${WORKSPACE_IP} ansible_port=22
+          EOF
+        env:
+          WORKSPACE_IP: ${{ inputs.workspace_ip }}
+
+      - name: Keycloak — disable the user (kept for audit, not deleted)
+        run: |
+          set -e
+          TOKEN=$(curl -sk -X POST "$KEYCLOAK_ADMIN_URL/realms/master/protocol/openid-connect/token" \
+            -d grant_type=password -d client_id=admin-cli \
+            -d username="$KEYCLOAK_ADMIN" -d password="$KEYCLOAK_ADMIN_PASSWORD" | jq -r .access_token)
+
+          UID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
+            "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users?username=${{ inputs.employee_username || inputs.employee_name }}&exact=true" | jq -r '.[0].id // empty')
+
+          if [ -n "$UID" ]; then
+            curl -sk -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+              "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users/$UID" \
+              -d '{"enabled":false}'
+          else
+            echo "::warning::No Keycloak user matched — continuing (machine deprovision is independent)"
+          fi
+
+      - name: Ansible — reverse applications, lock account, at the permanent address
+        run: |
+          set -e
+          cd ansible
+          ansible-playbook playbooks/offboard-workspace.yml \
+            -i inventory/workspaces.ini \
+            -e "emp_username=${{ inputs.employee_username || inputs.employee_name }}" \
+            -e "emp_role=${{ inputs.employee_role }}" \
+            -e "emp_ip=${{ inputs.workspace_ip }}" \
+            -e "request_id=${{ inputs.request_id }}"
+        env:
+          ANSIBLE_CONFIG: ansible.cfg
+          ANSIBLE_ROLES_PATH: roles
+
+      - name: Close the request and release the address to the pool
+        run: |
+          set -e
+          curl -sk -X POST "http://portal.internal.domain/api/requests/${{ inputs.request_id }}/status" \
+            -H "X-Portal-Token: $PORTAL_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"status":"closed","host":"${{ inputs.workspace_ip }}"}' || \
+            echo "::warning::Portal callback failed — close the request row by hand"
+
+      - name: Remind the operator of the one manual step
+        run: |
+          echo "Delete the workspace VM in NetLab (optional snapshot for the audit window)"
+          echo "and set the registry row to 'offboarded' — done by the portal callback above."

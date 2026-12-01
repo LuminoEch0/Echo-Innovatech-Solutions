@@ -1,0 +1,24 @@
+# role-to-package map — the single source the three systems share.
+# Add a role here = add the Keycloak group with the same name +
+# an HRM role row; the systems stay auditable against each other.
+role_packages:
+  hr-admin:
+    present:
+      - firefox
+      - libreoffice
+      - thunderbird
+    absent:
+      - gimp
+  employee:
+    present:
+      - firefox
+      - libreoffice
+    absent:
+      - thunderbird
+  developer:
+    present:
+      - firefox
+      - vim
+      - git
+      - build-essential
+    absent: []

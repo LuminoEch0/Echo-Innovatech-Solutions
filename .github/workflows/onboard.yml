@@ -1,0 +1,126 @@
+# ============================================================
+# CS3 onboarding workflow — dispatched by the portal (workflow_dispatch
+# via PAT) or by hand for the first test runs. Serialised: the shared
+# bootstrap address .50 means ONE unconfigured machine at a time.
+# ============================================================
+name: onboard
+
+on:
+  workflow_dispatch:
+    inputs:
+      employee_name:
+        description: "Full name"
+        required: true
+      employee_username:
+        description: "Linux/Keycloak username"
+        required: true
+      employee_email:
+        description: "Work email"
+        required: true
+      employee_role:
+        description: "HR role (matches the Keycloak group + Ansible map key)"
+        required: true
+        type: choice
+        options:
+          - hr-admin
+          - employee
+          - developer
+      workspace_ip:
+        description: "Permanent IP chosen by the portal (172.16.20.10-49)"
+        required: true
+      request_id:
+        description: "HRM request row this run belongs to"
+        required: false
+        default: "0"
+
+concurrency:
+  group: cs3-lifecycle
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  BOOTSTRAP_KEY: ${{ secrets.CS3_BOOTSTRAP_KEY }}
+  PORTAL_TOKEN: ${{ secrets.CS3_PORTAL_TOKEN }}
+  KEYCLOAK_ADMIN_URL: https://keycloak.internal.domain:8443
+  KEYCLOAK_REALM: innovatech
+  KEYCLOAK_ADMIN: ${{ vars.KEYCLOAK_ADMIN }}
+  KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+
+jobs:
+  onboard:
+    name: "Provision employee account, workspace, applications"
+    runs-on: [self-hosted, Linux, X64]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Write the per-run workspace inventory
+        run: |
+          cat > ansible/inventory/workspaces.ini <<EOF
+          [workspace_bootstrap]
+          172.16.20.50
+
+          [workspace_permanent]
+          ${WORKSPACE_IP} ansible_port=22
+          EOF
+        env:
+          WORKSPACE_IP: ${{ inputs.workspace_ip }}
+
+      - name: Keycloak — create user, one-time password, role group
+        run: |
+          set -e
+          # Admin session
+          TOKEN=$(curl -sk -X POST "$KEYCLOAK_ADMIN_URL/realms/master/protocol/openid-connect/token" \
+            -d grant_type=password -d client_id=admin-cli \
+            -d username="$KEYCLOAK_ADMIN" -d password="$KEYCLOAK_ADMIN_PASSWORD" | jq -r .access_token)
+
+          # User (idempotent: fetch by username first)
+          UID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
+            "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users?username=${{ inputs.employee_username }}&exact=true" | jq -r '.[0].id // empty')
+
+          OTP=$(openssl rand -base64 12)
+          if [ -z "$UID" ]; then
+            curl -sk -X POST -H "Authorization: Bearer $TOKEN" \
+              -H "Content-Type: application/json" \
+              "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users" \
+              -d '{"username":"${{ inputs.employee_username }}","email":"${{ inputs.employee_email }}","enabled":true,"emailVerified":true,"requiredActions":["UPDATE_PASSWORD"]}'
+            UID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
+              "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users?username=${{ inputs.employee_username }}&exact=true" | jq -r '.[0].id')
+          fi
+
+          # One-time password, force change at first login
+          curl -sk -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+            "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users/$UID/reset-password" \
+            -d "{\"type\":\"password\",\"value\":\"$OTP\",\"temporary\":true}"
+
+          # Role group membership (group name == HR role name)
+          GID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
+            "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/groups?search=${{ inputs.employee_role }}" | jq -r '.[0].id')
+          curl -sk -X PUT -H "Authorization: Bearer $TOKEN" \
+            "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users/$UID/groups/$GID"
+
+          echo "One-time password for ${{ inputs.employee_name }}: $OTP" > onetime.txt
+
+      - name: Ansible — converge the workspace at the bootstrap address
+        run: |
+          set -e
+          cd ansible
+          ansible-playbook playbooks/onboard-workspace.yml \
+            -i inventory/workspaces.ini \
+            -e "emp_username=${{ inputs.employee_username }}" \
+            -e "emp_role=${{ inputs.employee_role }}" \
+            -e "emp_password=$(openssl rand -base64 12)" \
+            -e "emp_ip=${{ inputs.workspace_ip }}" \
+            -e "request_id=${{ inputs.request_id }}"
+        env:
+          ANSIBLE_CONFIG: ansible.cfg
+          ANSIBLE_ROLES_PATH: roles
+
+      - name: Upload the one-time password artifact (audit-friendly, short-lived)
+        uses: actions/upload-artifact@v4
+        with:
+          name: onetime-password-${{ inputs.employee_username }}
+          path: onetime.txt
+          retention-days: 1
