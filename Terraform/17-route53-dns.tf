@@ -32,3 +32,31 @@ resource "aws_route53_record" "vpn" {
   ttl     = 60
   records = [aws_instance.tunnel.private_ip]
 }
+
+resource "aws_route53_record" "portal" {
+  zone_id = aws_route53_zone.internal.zone_id
+  name    = "portal.internal.domain"
+  type    = "A"
+
+  alias {
+    name                   = aws_lb.cluster_nlb.dns_name
+    zone_id                = aws_lb.cluster_nlb.zone_id
+    evaluate_target_health = true
+  }
+}
+
+resource "aws_route53_record" "keycloak" {
+  zone_id = aws_route53_zone.internal.zone_id
+  name    = "keycloak.internal.domain"
+  type    = "A"
+  ttl     = 60
+  records = [var.keycloak_ip]
+}
+
+resource "aws_route53_record" "k3s_api" {
+  zone_id = aws_route53_zone.internal.zone_id
+  name    = "k3s.internal.domain"
+  type    = "A"
+  ttl     = 60
+  records = [var.k3s_server_ip]
+}

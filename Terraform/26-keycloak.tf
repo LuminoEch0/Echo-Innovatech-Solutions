@@ -149,13 +149,12 @@ systemctl enable --now alloy
 
 # ── Keycloak: latest stable, HTTPS on 8443 with a Terraform-issued
 #    self-signed cert (fresh each rebuild — same trade as the ALB) ──
-docker volume create kc-data
-
-# Self-signed cert for the container's TLS (keystore format for KC)
-docker run --rm -v /opt/kc:/certs quay.io/keycloak/keycloak:26.0.8 \
-  --verbose start --help >/dev/null 2>&1 || true
-
+# Certs live on the host filesystem and are bind-mounted read-only
+# into the container (simpler than a docker volume for file certs):
 mkdir -p /opt/kc
+
+# Self-signed cert for the container's TLS (the CN/SAN the realm URL
+# uses; browsers self-signed-warn once, then it works for the demo)
 openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
   -keyout /opt/kc/tls.key -out /opt/kc/tls.crt \
   -subj "/CN=keycloak.internal.domain" \
@@ -163,6 +162,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
 
 docker run -d --name keycloak --restart always \
   -p 8443:8443 \
+  -v /opt/kc:/certs:ro \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=kcadmin \
   -e KC_BOOTSTRAP_ADMIN_PASSWORD='${random_password.keycloak_admin.result}' \
   -e KC_DB=postgres \

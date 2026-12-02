@@ -53,3 +53,21 @@ variable "discord_webhook_url" {
 #   type        = string
 #   description = "Public IP address of the VPN bastion host"
 # }
+
+variable "k3s_server_ip" {
+  type        = string
+  description = "Fixed private IP of the k3s server node"
+  default     = "10.0.50.10"
+}
+
+variable "k3s_agent_ip" {
+  type        = string
+  description = "Fixed private IP of the k3s agent node"
+  default     = "10.0.51.10"
+}
+
+variable "keycloak_ip" {
+  type        = string
+  description = "Fixed private IP of the Keycloak host"
+  default     = "10.0.50.20"
+}

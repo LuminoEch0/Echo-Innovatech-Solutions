@@ -285,3 +285,13 @@ resource "aws_security_group" "tunnel_sg" {
 
   tags = { Name = "tunnel-sg" }
 }
+
+resource "aws_security_group_rule" "monitoring_ingest_from_cluster" {
+  type              = "ingress"
+  description       = "Prometheus remote-write + Loki push from CS3 cluster tier"
+  security_group_id = aws_security_group.monitoring_sg.id
+  from_port         = 9090
+  to_port           = 3100
+  protocol          = "tcp"
+  cidr_blocks       = ["10.0.50.0/24", "10.0.51.0/24"]
+}

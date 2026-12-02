@@ -164,6 +164,9 @@ scrape_configs:
   - job_name: 'alloy'
     static_configs:
       - targets: ['alloy:12345']
+  - job_name: 'k3s-cluster'
+    static_configs:
+      - targets: ['k3s.internal.domain:9100', 'keycloak.internal.domain:9100']
 
   # Dynamic discovery of web servers via the EC2 API.
   - job_name: 'web-servers'

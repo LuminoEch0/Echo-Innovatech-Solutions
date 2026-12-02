@@ -51,7 +51,7 @@ conn onprem
     leftsubnet=10.0.0.0/16
     right=%any
     rightid=%any
-    rightsubnet=172.16.2.0/24
+    rightsubnet=172.16.2.0/24,172.16.20.0/24
     ikev2=insist
     ike=aes256-sha2_256;dh14
     esp=aes256-sha2_256;dh14
