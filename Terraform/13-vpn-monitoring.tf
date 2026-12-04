@@ -15,8 +15,6 @@ resource "aws_instance" "vpn_server" {
 
   user_data = base64encode(<<-EOF
 #!/bin/bash
-
-#!/bin/bash
 # ── 1 GB swap: OpenVPN PKI init + dnf on a 1 GB instance need
 #    headroom (same pattern as the monitoring server) ──
 if ! swapon --show | grep -q /swapfile; then

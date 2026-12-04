@@ -7,6 +7,7 @@
 
 CREATE TABLE IF NOT EXISTS employees (
     id          SERIAL PRIMARY KEY,
+    username    TEXT,
     name        TEXT NOT NULL,
     email       TEXT NOT NULL UNIQUE,
     role        TEXT NOT NULL,          -- same string as Keycloak groups + Ansible map keys

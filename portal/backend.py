@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 import psycopg2
 import psycopg2.extras
 import requests
-from flask import Flask, request, jsonify, render_template, redirect, url_for, abort
+from flask import Flask, request, jsonify, render_template, redirect, url_for, abort, session
 
 # ── Configuration (injected by the pod manifest; see portal-deploy) ──
 DB_HOST = os.environ["DB_HOST"]
@@ -44,7 +44,7 @@ SEGMENT = "172.16.20"
 PORTAL_TOKEN = os.environ.get("PORTAL_TOKEN", "")  # shared secret for the runner's callbacks
 
 app = Flask(__name__)
-
+app.secret_key = os.environ.get("PORTAL_SECRET_KEY") 
 
 def db():
     return psycopg2.connect(
@@ -96,9 +96,10 @@ from flask import request as _rq
 
 def current_user():
     auth = _rq.headers.get("Authorization", "")
-    if not auth.startswith("Bearer "):
+    token = auth.split(" ", 1)[1] if auth.startswith("Bearer ") else session.get("token")
+    if not token:
         return None
-    return kc_user(auth.split(" ", 1)[1])
+    return kc_user(token)
 
 
 def require_role(role):
@@ -150,6 +151,19 @@ def index():
     conn.close()
     return render_template("index.html", user=user, requests=requests_rows)
 
+@app.route("/callback")
+def callback():
+    tok = requests.post(
+        f"{KEYCLOAK_URL}/realms/{KEYCLOAK_REALM}/protocol/openid-connect/token",
+        data={"grant_type": "authorization_code", "code": request.args.get("code"),
+              "client_id": KEYCLOAK_CLIENT_ID, "client_secret": KEYCLOAK_CLIENT_SECRET,
+              "redirect_uri": request.url_root.rstrip("/") + "/callback"},
+        verify=False, timeout=5,
+    ).json()
+    if not tok.get("access_token"):
+        return render_template("error.html", msg="Login failed"), 401
+    session["token"] = tok["access_token"]
+    return redirect(url_for("index"))
 
 @app.route("/onboard", methods=["GET", "POST"])
 def onboard():
@@ -172,9 +186,9 @@ def onboard():
         with conn.cursor() as cur:
             # 1. employee row
             cur.execute(
-                "INSERT INTO employees (name, email, role, status, created_at) "
-                "VALUES (%s,%s,%s,'active',now()) RETURNING id",
-                (emp["name"], emp["email"], emp["role"]),
+                "INSERT INTO employees (name, email, role, status, created_at, username) "
+                "VALUES (%s,%s,%s,'active',now(),%s) RETURNING id",
+                (emp["name"], emp["email"], emp["role"], emp["username"]),
             )
             emp_id = cur.fetchone()[0]
 
@@ -260,7 +274,7 @@ def offboard():
 
     run = dispatch_workflow(
         "offboard.yml",
-        {"employee_id": emp_id, "employee_name": row[2],
+        {"employee_id": emp_id, "employee_name": row[2],"employee_username": row[3],
          "employee_role": row[1], "workspace_ip": row[0]},
     )
 
@@ -295,18 +309,21 @@ def request_status(req_id):
              json.dumps({"request": req_id, "host": body.get("host") })),
         )
         if body.get("status") in ("closed",):
-            cur.execute(
-                "UPDATE lifecycle_requests SET status='closed' WHERE id=%s", (req_id,)
-            )
-            # Release-or-live depends on direction: offboard closes release the IP
-            cur.execute(
-                "UPDATE workspace_registry SET status='offboarded' WHERE request_id=%s", (req_id,)
-            )
-            cur.execute(
-                "UPDATE lifecycle_requests lr SET status='closed' "
-                "WHERE lr.id=%s AND lr.kind='offboard' RETURNING employee_id", (req_id,)
-            )
-            emp = cur.fetchone()
+            cur.execute("UPDATE lifecycle_requests SET status='closed' WHERE id=%s", (req_id,))
+            cur.execute("SELECT kind, employee_id FROM lifecycle_requests WHERE id=%s", (req_id,))
+            row = cur.fetchone()
+            if row:
+                kind, emp_id = row
+                if kind == "offboard":
+                    # Release: match on the EMPLOYEE's live workspace, not on this
+                    # request's id (registry rows are keyed to the onboard request)
+                    cur.execute(
+                        "UPDATE workspace_registry SET status='offboarded' "
+                        "WHERE employee_id=%s AND status='live'", (emp_id,))
+                    cur.execute(
+                        "UPDATE employees SET status='offboarded' WHERE id=%s", (emp_id,))
+                # kind == 'onboard': the converged callback already set 'live' — nothing to release 
+                emp = cur.fetchone()
             if emp:
                 cur.execute("UPDATE employees SET status='offboarded' WHERE id=%s", (emp,))
         elif body.get("status") == "converged":
@@ -324,18 +341,23 @@ def request_status(req_id):
 def dispatch_workflow(workflow, inputs):
     r = requests.post(
         f"{GITHUB_API}/repos/{GITHUB_REPO}/actions/workflows/{workflow}/dispatches",
-        headers={
-            "Authorization": f"Bearer {GITHUB_TOKEN}",
-            "Accept": "application/vnd.github+json",
-        },
-        json={"ref": "main", "inputs": inputs},
-        timeout=10,
+        headers={"Authorization": f"Bearer {GITHUB_TOKEN}",
+                  "Accept": "application/vnd.github+json"},
+        json={"ref": "main", "inputs": inputs}, timeout=10,
     )
     if r.status_code not in (200, 204):
-        # The request row already says dispatched; the audit row records the failure
         audit("dispatch-failed", "portal", {"workflow": workflow, "rc": r.status_code})
         return {}
-    return {"id": "ok"}
+    runs = requests.get(
+        f"{GITHUB_API}/repos/{GITHUB_REPO}/actions/workflows/{workflow}/runs",
+        headers={"Authorization": f"Bearer {GITHUB_TOKEN}"},
+        params={"per_page": 1}, timeout=10,
+    )
+    if runs.status_code == 200:
+        items = runs.json().get("workflow_runs", [])
+        if items:
+            return {"id": items[0]["id"]}
+    return {}   # run not visible yet → NULL is stored, audit row still has the request id
 
 
 if __name__ == "__main__":

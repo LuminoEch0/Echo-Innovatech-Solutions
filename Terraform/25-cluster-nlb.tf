@@ -37,7 +37,6 @@ resource "aws_lb_target_group" "traefik_ingress" {
 }
 
 resource "aws_lb_target_group_attachment" "traefik_nodes" {
-  count            = 2
   target_group_arn = aws_lb_target_group.traefik_ingress.arn
   target_id        = aws_instance.k3s_server.id
   port             = 30080
@@ -55,6 +54,8 @@ resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.cluster_nlb.arn
   port              = "443"
   protocol          = "TCP"
+  certificate_arn   = aws_acm_certificate.web.arn   # the same as cs2
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
 
   default_action {
     type             = "forward"

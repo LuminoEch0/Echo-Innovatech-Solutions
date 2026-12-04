@@ -11,62 +11,6 @@ resource "random_password" "keycloak_db" {
   special = false
 }
 
-resource "aws_security_group" "keycloak_sg" {
-  name        = "keycloak-security-group"
-  description = "Keycloak IdP: HTTPS from NLB + cluster nodes, SSH via bastion"
-  vpc_id      = aws_vpc.main.id
-
-  ingress {
-    description     = "HTTPS from the cluster nodes (token validation)"
-    from_port       = 8443
-    to_port         = 8443
-    protocol        = "tcp"
-    security_groups = [aws_security_group.cluster_sg.id]
-  }
-
-  ingress {
-    description     = "HTTPS from the NLB (login redirects)"
-    from_port       = 8443
-    to_port         = 8443
-    protocol        = "tcp"
-    security_groups = [aws_security_group.nlb_sg.id]
-  }
-
-  ingress {
-    description     = "HTTPS from on-prem HR users via IPsec (direct login flow)"
-    from_port       = 8443
-    to_port         = 8443
-    protocol        = "tcp"
-    cidr_blocks     = [var.onprem_cidr, "172.16.20.0/24"]
-  }
-
-  ingress {
-    description     = "SSH management via OpenVPN bastion"
-    from_port       = 22
-    to_port         = 22
-    protocol        = "tcp"
-    security_groups = [aws_security_group.vpn_sg.id]
-  }
-
-  ingress {
-    description = "Node metrics from monitoring"
-    from_port   = 9100
-    to_port     = 9100
-    protocol    = "tcp"
-    security_groups = [aws_security_group.monitoring_sg.id]
-  }
-
-  egress {
-    description = "HRM RDS, internet (image pulls), DNS"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = { Name = "keycloak-sg" }
-}
-
 resource "aws_instance" "keycloak" {
   ami                         = data.aws_ami.amazon_linux_2023.id
   instance_type               = "t3.medium"
@@ -147,6 +91,13 @@ printf '[Service]\nUser=root\n' > /etc/systemd/system/alloy.service.d/override.c
 systemctl daemon-reload
 systemctl enable --now alloy
 
+dnf install -y postgresql15
+until pg_isready -h ${aws_db_instance.hrm_db.address} -p 5432 -U hrmadmin; do sleep 10; done
+PGPASSWORD='${random_password.hrm_db.result}' psql -h ${aws_db_instance.hrm_db.address} -U hrmadmin -d hrm <<SQL
+SELECT 'CREATE ROLE kcdbadmin LOGIN PASSWORD ''${random_password.keycloak_db.result}''' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='kcdbadmin')\gexec
+SELECT 'CREATE DATABASE keycloak OWNER kcdbadmin' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname='keycloak')\gexec
+SQL
+
 # ── Keycloak: latest stable, HTTPS on 8443 with a Terraform-issued
 #    self-signed cert (fresh each rebuild — same trade as the ALB) ──
 # Certs live on the host filesystem and are bind-mounted read-only
@@ -159,6 +110,9 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
   -keyout /opt/kc/tls.key -out /opt/kc/tls.crt \
   -subj "/CN=keycloak.internal.domain" \
   -addext "subjectAltName=DNS:keycloak.internal.domain"
+
+docker run -d --name node-exporter --restart always --pid host \
+  --network host prom/node-exporter:v1.8.2
 
 docker run -d --name keycloak --restart always \
   -p 8443:8443 \

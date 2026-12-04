@@ -31,6 +31,7 @@ resource "aws_instance" "k3s_server" {
   vpc_security_group_ids      = [aws_security_group.cluster_sg.id]
   associate_public_ip_address = false
   key_name                    = aws_key_pair.management_key.key_name
+  iam_instance_profile = aws_iam_instance_profile.cluster_node_profile.name
 
   root_block_device {
     volume_size = 30
@@ -56,9 +57,7 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable sh -s - server \
   --node-ip ${var.k3s_server_ip} \
   --advertise-address ${var.k3s_server_ip} \
   --token ${random_password.k3s_token.result} \
-  --write-kubeconfig-mode 644 \
-  --disable traefik \
-  --node-taint CriticalAddonsOnly=true:NoSchedule
+  --write-kubeconfig-mode 644 
 
 # kubeconfig where the runner can copy it later (manual copy step,
 # Build Notes): /etc/rancher/k3s/k3s.yaml on this node.
@@ -67,11 +66,14 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable sh -s - server \
 # Daily snapshot to local disk (k3s built-in) + copy to the dedicated
 # S3 bucket every day (the runner's backup job also sweeps it weekly).
 # AWS credentials come from the node's instance profile (23b file).
-snapSchedule="0 2 * * *" k3s etcd-snapshot list >/dev/null 2>&1 || true
+--etcd-s3 \
+--etcd-s3-endpoint s3.eu-central-1.amazonaws.com \
+--etcd-s3-bucket cs3-etcd-snapshots-${data.aws_caller_identity.current.account_id} \
+--etcd-snapshot-schedule-cron "0 2 * * *" \
+--etcd-snapshot-retention 5
 
 # Node Exporter (Alloy also ships metrics; keep the scrape target the
 # monitoring stack already knows)
-docker install -y || true
 curl -fsSL https://get.docker.com | sh
 docker run -d --name node-exporter --restart always --pid host \
   --network host prom/node-exporter:v1.8.2
@@ -116,6 +118,22 @@ loki.write "monitoring" {
 }
 ALLOYCONFIG
 
+mkdir -p /var/lib/rancher/k3s/server/manifests
+cat > /var/lib/rancher/k3s/server/manifests/traefik-config.yaml <<'TRAEFIKCFG'
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      type: NodePort
+    ports:
+      web:
+        nodePort: 30080
+TRAEFIKCFG
+
 # Alloy default user can't read root-only auth logs
 mkdir -p /etc/systemd/system/alloy.service.d
 printf '[Service]\nUser=root\n' > /etc/systemd/system/alloy.service.d/override.conf
@@ -134,6 +152,7 @@ resource "aws_instance" "k3s_agent" {
   private_ip             = var.k3s_agent_ip
   vpc_security_group_ids = [aws_security_group.cluster_sg.id]
   key_name               = aws_key_pair.management_key.key_name
+  iam_instance_profile = aws_iam_instance_profile.cluster_node_profile.name
 
   root_block_device {
     volume_size = 30

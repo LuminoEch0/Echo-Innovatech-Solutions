@@ -37,6 +37,8 @@ metadata:
 spec:
   backoffLimit: 2
   template:
+    metadata:
+      labels: { app: portal }
     spec:
       restartPolicy: Never
       containers:

@@ -32,32 +32,6 @@ resource "aws_s3_bucket_lifecycle_configuration" "etcd_snapshots" {
   }
 }
 
-# ── Route53: the new names in the private zone ───────────────────
-resource "aws_route53_record" "portal" {
-  zone_id = aws_route53_zone.internal.zone_id
-  name    = "portal.internal.domain"
-  type    = "A"
-  ttl     = 60
-  records = [aws_lb.cluster_nlb.dns_name]
-}
-
-resource "aws_route53_record" "keycloak" {
-  zone_id = aws_route53_zone.internal.zone_id
-  name    = "keycloak.internal.domain"
-  type    = "A"
-  ttl     = 60
-  records = [var.keycloak_ip]
-}
-
-# The cluster API name — the runner uses this for kubectl/apply targets
-resource "aws_route53_record" "k3s_api" {
-  zone_id = aws_route53_zone.internal.zone_id
-  name    = "k3s.internal.domain"
-  type    = "A"
-  ttl     = 60
-  records = [var.k3s_server_ip]
-}
-
 # ── IAM: node profile (snapshot upload; ECR pull happens through
 #    the deploy pipeline's docker push + a nodePull through NAT) ──
 resource "aws_iam_role" "cluster_node_role" {

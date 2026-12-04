@@ -143,6 +143,12 @@ jobs:
           sed -i "s|DB_HOST: REPLACE_AT_DEPLOY|DB_HOST: $(aws rds describe-db-instances --db-instance-identifier cs3-hrm --query 'DBInstances[0].Endpoint.Address' --output text)|" $MANIFEST
           sed -i "s|DB_PASSWORD: REPLACE_AT_DEPLOY|DB_PASSWORD: $DB_PASSWORD|" $MANIFEST
 
+          kubectl create namespace portal 2>/dev/null || true
+          kubectl -n portal create configmap hrm-schema \
+            --from-file=schema.sql=portal/schema.sql \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl apply -f $MANIFEST
+          
           # The remaining REPLACE_AT_DEPLOY secrets come from GitHub env → kubectl patch
           kubectl apply -f $MANIFEST
           kubectl -n portal patch secret portal-env --type merge -p "

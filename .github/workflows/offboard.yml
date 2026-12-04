@@ -15,6 +15,9 @@ on:
       employee_id:
         description: "HRM employee row id"
         required: true
+      employee_username:
+        description: "Linux/Keycloak username"
+        required: false
       employee_role:
         description: "HR role (reverse-map key)"
         required: true

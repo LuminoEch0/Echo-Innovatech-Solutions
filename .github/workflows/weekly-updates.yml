@@ -84,10 +84,10 @@ jobs:
 
       # - name: Check Ansible connectivity
       #   run: |
-      #     ansible aws_linux -m ping -i Terraform/ansible/inventory/aws.ini
+      #     ansible aws_linux -m ping -i ansible/inventory/aws.ini
 
       - name: Update Linux machines
         run: |
           ansible-playbook \
-            -i Terraform/ansible/inventory/aws.ini \
-            Terraform/ansible/playbooks/update-linux.yml
+            -i ansible/inventory/aws.ini \
+            ansible/playbooks/update-linux.yml
