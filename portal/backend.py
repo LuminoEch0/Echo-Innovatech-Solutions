@@ -264,7 +264,7 @@ def offboard():
     emp_id = request.form["employee_id"]
     conn = db()
     with conn.cursor() as cur:
-        cur.execute("SELECT w.address, e.role, e.name FROM employees e "
+        cur.execute("SELECT w.address, e.role, e.name, e.username FROM employees e "
                     "JOIN workspace_registry w ON w.employee_id=e.id "
                     "WHERE e.id=%s AND w.status='live'", (emp_id,))
         row = cur.fetchone()
@@ -323,9 +323,6 @@ def request_status(req_id):
                     cur.execute(
                         "UPDATE employees SET status='offboarded' WHERE id=%s", (emp_id,))
                 # kind == 'onboard': the converged callback already set 'live' — nothing to release 
-                emp = cur.fetchone()
-            if emp:
-                cur.execute("UPDATE employees SET status='offboarded' WHERE id=%s", (emp,))
         elif body.get("status") == "converged":
             cur.execute(
                 "UPDATE lifecycle_requests SET status='converged' WHERE id=%s", (req_id,))

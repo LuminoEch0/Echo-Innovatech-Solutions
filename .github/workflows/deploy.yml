@@ -150,13 +150,9 @@ jobs:
           kubectl apply -f $MANIFEST
           
           # The remaining REPLACE_AT_DEPLOY secrets come from GitHub env → kubectl patch
-          kubectl apply -f $MANIFEST
-          kubectl -n portal patch secret portal-env --type merge -p "
-          {"stringData":{
-            \"KEYCLOAK_CLIENT_SECRET\":\"$KEYCLOAK_CLIENT_SECRET\",
-            \"GITHUB_TOKEN\":\"$GITHUB_PAT\",
-            \"PORTAL_TOKEN\":\"$CS3_PORTAL_TOKEN\"
-          }}"
+          PATCH=$(printf '{"stringData":{"KEYCLOAK_CLIENT_SECRET":"%s","GITHUB_TOKEN":"%s","PORTAL_TOKEN":"%s"}}' \
+            "$KEYCLOAK_CLIENT_SECRET" "$GITHUB_PAT" "$CS3_PORTAL_TOKEN")
+          kubectl -n portal patch secret portal-env --type merge -p "$PATCH"
           kubectl -n portal set image deployment/portal portal=$ECR/cs3/portal:latest
           kubectl -n portal rollout status deployment/portal --timeout=180s
 

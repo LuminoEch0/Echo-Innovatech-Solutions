@@ -29,7 +29,7 @@
     state: touch
     mode: "0600"
 
-- name: Assert bootstrap sudo scope is adequate for the role (fix the lock-out class of failure)
+- name: Install the bootstrap sudoers rule
   ansible.builtin.copy:
     content: |
       # Managed by Ansible (cs3 workspace_baseline) — the sudo scope
@@ -103,6 +103,11 @@
 - name: Enable UFW
   community.general.ufw:
     state: enabled
+
+- name: Ensure the employees group exists (sudoers rule %employees depends on it)
+  ansible.builtin.group:
+    name: "{{ employee_group | default('employees') }}"
+    state: present
 
 - name: Create the employee's Linux account
   ansible.builtin.user:

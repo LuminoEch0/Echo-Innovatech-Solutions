@@ -27,6 +27,7 @@ stringData:            # patched at deploy time by stage 6 (SSM/ECR fill-ins)
   GITHUB_REPO: innovatech/cloud-environment
   GITHUB_TOKEN: REPLACE_AT_DEPLOY
   PORTAL_TOKEN: REPLACE_AT_DEPLOY
+  PORTAL_SECRET_KEY: REPLACE_AT_DEPLOY
 ---
 # One-shot schema migration (idempotent SQL) — run before the rollout
 apiVersion: batch/v1
@@ -148,6 +149,7 @@ spec:
   egress:
     - to:                            # HRM RDS via the node subnet (5432)
         - ipBlock: { cidr: 10.0.20.0/24 }
+        - ipBlock: { cidr: 10.0.21.0/24 }
       ports: [{ protocol: TCP, port: 5432 }]
     - to:                            # Keycloak token endpoints
         - ipBlock: { cidr: 10.0.50.0/24 }

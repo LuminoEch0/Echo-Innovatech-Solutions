@@ -77,29 +77,34 @@ jobs:
             -d username="$KEYCLOAK_ADMIN" -d password="$KEYCLOAK_ADMIN_PASSWORD" | jq -r .access_token)
 
           # User (idempotent: fetch by username first)
-          UID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
+          USER_ID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
             "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users?username=${{ inputs.employee_username }}&exact=true" | jq -r '.[0].id // empty')
 
           OTP=$(openssl rand -base64 12)
-          if [ -z "$UID" ]; then
+          if [ -z "$USER_ID" ]; then
             curl -sk -X POST -H "Authorization: Bearer $TOKEN" \
               -H "Content-Type: application/json" \
               "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users" \
               -d '{"username":"${{ inputs.employee_username }}","email":"${{ inputs.employee_email }}","enabled":true,"emailVerified":true,"requiredActions":["UPDATE_PASSWORD"]}'
-            UID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
+            USER_ID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
               "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users?username=${{ inputs.employee_username }}&exact=true" | jq -r '.[0].id')
           fi
 
           # One-time password, force change at first login
           curl -sk -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-            "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users/$UID/reset-password" \
+            "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users/$USER_ID/reset-password" \
             -d "{\"type\":\"password\",\"value\":\"$OTP\",\"temporary\":true}"
 
           # Role group membership (group name == HR role name)
           GID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
-            "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/groups?search=${{ inputs.employee_role }}" | jq -r '.[0].id')
-          curl -sk -X PUT -H "Authorization: Bearer $TOKEN" \
-            "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users/$UID/groups/$GID"
+            "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/groups" \
+            | jq -r --arg g "${{ inputs.employee_role }}" '.[] | select(.name == $g) | .id')
+          if [ -z "$GID" ]; then
+            echo "::error::Keycloak group '${{ inputs.employee_role }}' not found — create the realm groups (hr-admin, employee, developer) first (Build Notes item)"
+            exit 1
+          fi
+          curl -sk --fail-with-body -X PUT -H "Authorization: Bearer $TOKEN" \
+            "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users/$USER_ID/groups/$GID"
 
           echo "One-time password for ${{ inputs.employee_name }}: $OTP" > onetime.txt
 

@@ -68,12 +68,12 @@ jobs:
             -d grant_type=password -d client_id=admin-cli \
             -d username="$KEYCLOAK_ADMIN" -d password="$KEYCLOAK_ADMIN_PASSWORD" | jq -r .access_token)
 
-          UID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
+          USER_ID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
             "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users?username=${{ inputs.employee_username || inputs.employee_name }}&exact=true" | jq -r '.[0].id // empty')
 
-          if [ -n "$UID" ]; then
+          if [ -n "$USER_ID" ]; then
             curl -sk -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-              "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users/$UID" \
+              "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users/$USER_ID" \
               -d '{"enabled":false}'
           else
             echo "::warning::No Keycloak user matched — continuing (machine deprovision is independent)"
@@ -96,7 +96,7 @@ jobs:
       - name: Close the request and release the address to the pool
         run: |
           set -e
-          curl -sk -X POST "http://portal.internal.domain/api/requests/${{ inputs.request_id }}/status" \
+          curl -sk -X POST "https://portal.internal.domain/api/requests/${{ inputs.request_id }}/status" \
             -H "X-Portal-Token: $PORTAL_TOKEN" \
             -H "Content-Type: application/json" \
             -d '{"status":"closed","host":"${{ inputs.workspace_ip }}"}' || \

@@ -35,7 +35,7 @@
 
     - name: Audit update — machine converged-off
       ansible.builtin.uri:
-        url: "http://portal.internal.domain/api/requests/{{ request_id }}/status"
+        url: "https://portal.internal.domain/api/requests/{{ request_id }}/status"
         method: POST
         headers:
           Content-Type: application/json

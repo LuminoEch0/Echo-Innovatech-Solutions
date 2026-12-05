@@ -58,6 +58,11 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable sh -s - server \
   --advertise-address ${var.k3s_server_ip} \
   --token ${random_password.k3s_token.result} \
   --write-kubeconfig-mode 644 
+  --etcd-s3 \
+  --etcd-s3-endpoint s3.eu-central-1.amazonaws.com \
+  --etcd-s3-bucket cs3-etcd-snapshots-${data.aws_caller_identity.current.account_id} \
+  --etcd-snapshot-schedule-cron "0 2 * * *" \
+  --etcd-snapshot-retention 5
 
 # kubeconfig where the runner can copy it later (manual copy step,
 # Build Notes): /etc/rancher/k3s/k3s.yaml on this node.
@@ -66,11 +71,6 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable sh -s - server \
 # Daily snapshot to local disk (k3s built-in) + copy to the dedicated
 # S3 bucket every day (the runner's backup job also sweeps it weekly).
 # AWS credentials come from the node's instance profile (23b file).
---etcd-s3 \
---etcd-s3-endpoint s3.eu-central-1.amazonaws.com \
---etcd-s3-bucket cs3-etcd-snapshots-${data.aws_caller_identity.current.account_id} \
---etcd-snapshot-schedule-cron "0 2 * * *" \
---etcd-snapshot-retention 5
 
 # Node Exporter (Alloy also ships metrics; keep the scrape target the
 # monitoring stack already knows)
@@ -231,4 +231,15 @@ systemctl enable --now alloy
 resource "random_password" "k3s_token" {
   length  = 48
   special = false
+}
+
+resource "random_password" "portal_secret" {
+  length  = 32
+  special = false
+}
+
+resource "aws_ssm_parameter" "portal_secret" {
+  name  = "/cs3/portal/session-secret"
+  type  = "SecureString"
+  value = random_password.portal_secret.result
 }
