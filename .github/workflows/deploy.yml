@@ -142,6 +142,9 @@ jobs:
           DB_PASSWORD=$(aws ssm get-parameter --name /cs3/hrm/db-password --with-decryption --query Parameter.Value --output text)
           sed -i "s|DB_HOST: REPLACE_AT_DEPLOY|DB_HOST: $(aws rds describe-db-instances --db-instance-identifier cs3-hrm --query 'DBInstances[0].Endpoint.Address' --output text)|" $MANIFEST
           sed -i "s|DB_PASSWORD: REPLACE_AT_DEPLOY|DB_PASSWORD: $DB_PASSWORD|" $MANIFEST
+          
+          PORTAL_SECRET=$(aws ssm get-parameter --name /cs3/portal/session-secret --with-decryption --query Parameter.Value --output text)
+          sed -i "s|PORTAL_SECRET_KEY: REPLACE_AT_DEPLOY|PORTAL_SECRET_KEY: $PORTAL_SECRET|" $MANIFEST
 
           kubectl create namespace portal 2>/dev/null || true
           kubectl -n portal create configmap hrm-schema \
