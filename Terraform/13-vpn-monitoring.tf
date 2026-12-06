@@ -277,6 +277,15 @@ echo '${base64gzip(replace(file("${path.module}/Grafana/legacy-dashboard.json"),
 
 echo '${base64gzip(file("${path.module}/Grafana/legacy-rules.yaml"))}' | base64 -d | gunzip \
   > /opt/grafana/provisioning/alerting/legacy-rules.yaml
+echo '${base64gzip(file("${path.module}/Grafana/legacy-rules.yaml"))}' | base64 -d | gunzip \
+  > /opt/grafana/provisioning/alerting/legacy-rules.yaml
+
+# ── ADD THESE TWO BLOCKS FOR COST DASHBOARD & ALERTING ──
+echo '${base64gzip(file("${path.module}/Grafana/cost-governance.json"))}' | base64 -d | gunzip \
+  > /var/lib/grafana/dashboards/cost-governance.json
+
+echo '${base64gzip(file("${path.module}/Grafana/cost-rules.yaml"))}' | base64 -d | gunzip \
+  > /opt/grafana/provisioning/alerting/cost-rules.yaml
 
 # ── Loki: S3 object store + 30-day retention via compactor ──
 # (S3 lifecycle 60d in 18-loki-storage.tf is only a disaster backstop)

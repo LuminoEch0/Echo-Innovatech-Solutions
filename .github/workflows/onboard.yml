@@ -80,14 +80,15 @@ jobs:
           USER_ID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
             "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users?username=${{ inputs.employee_username }}&exact=true" | jq -r '.[0].id // empty')
 
-          OTP=$(openssl rand -base64 12)
+          # The passwords below are placeholders and should be replaced with secure, randomly generated passwords in a production environment.
+          OTP="Welcome2026!"
           if [ -z "$USER_ID" ]; then
             curl -sk -X POST -H "Authorization: Bearer $TOKEN" \
               -H "Content-Type: application/json" \
               "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users" \
               -d '{"username":"${{ inputs.employee_username }}","email":"${{ inputs.employee_email }}","enabled":true,"emailVerified":true,"requiredActions":["UPDATE_PASSWORD"]}'
             USER_ID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
-              "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users?username=${{ inputs.employee_username }}&exact=true" | jq -r '.[0].id')
+              "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users?username=${{ inputs.employee_username }}&exact=true" | jq -r '.[0].id // empty')
           fi
 
           # One-time password, force change at first login
@@ -116,7 +117,7 @@ jobs:
             -i inventory/workspaces.ini \
             -e "emp_username=${{ inputs.employee_username }}" \
             -e "emp_role=${{ inputs.employee_role }}" \
-            -e "emp_password=$(openssl rand -base64 12)" \
+            -e "emp_password=Welcome2026!" \
             -e "emp_ip=${{ inputs.workspace_ip }}" \
             -e "request_id=${{ inputs.request_id }}"
         env:

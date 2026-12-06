@@ -1,0 +1,81 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: Cost Governance
+    folder: Cost Governance
+    interval: 1h
+    rules:
+      - uid: aws-billing-threshold
+        title: AWS Monthly Spend Threshold Exceeded
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 43200
+              to: 0
+            datasourceUid: cloudwatch-soar
+            model:
+              datasource:
+                type: cloudwatch
+                uid: cloudwatch-soar
+              namespace: AWS/Billing
+              metricName: EstimatedCharges
+              dimensions:
+                Currency: USD
+              region: us-east-1
+              statistic: Maximum
+              period: '21600'
+              queryType: timeSeriesQuery
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 43200
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 43200
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 20
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: 'Estimated AWS monthly charges have exceeded $20 USD'
+        labels: {}
+        isPaused: false
+        notification_settings:
+          receiver: Discord-alerts
