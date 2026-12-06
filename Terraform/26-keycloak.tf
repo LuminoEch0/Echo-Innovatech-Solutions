@@ -22,6 +22,10 @@ resource "aws_instance" "keycloak" {
 
   iam_instance_profile = aws_iam_instance_profile.keycloak_profile.name
 
+  credit_specification {
+    cpu_credits = "standard"
+  }
+
   user_data = base64encode(<<-EOF
 #!/bin/bash
 set -x

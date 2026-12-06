@@ -38,6 +38,10 @@ resource "aws_instance" "k3s_server" {
     volume_type = "gp3"
   }
 
+  credit_specification {
+    cpu_credits = "standard"
+  }
+
   user_data = base64encode(<<-EOF
 #!/bin/bash
 set -x
@@ -147,7 +151,7 @@ systemctl enable --now alloy
 
 resource "aws_instance" "k3s_agent" {
   ami                    = data.aws_ami.ubuntu_2404.id
-  instance_type          = "t3.medium"
+  instance_type          = "t3.micro"
   subnet_id              = aws_subnet.cluster_1b.id
   private_ip             = var.k3s_agent_ip
   vpc_security_group_ids = [aws_security_group.cluster_sg.id]
@@ -157,6 +161,10 @@ resource "aws_instance" "k3s_agent" {
   root_block_device {
     volume_size = 30
     volume_type = "gp3"
+  }
+
+  credit_specification {
+    cpu_credits = "standard"
   }
 
   user_data = base64encode(<<-EOF

@@ -10,6 +10,7 @@ resource "aws_lb" "cluster_nlb" {
   name               = "k3s-cluster-nlb"
   internal           = true
   load_balancer_type = "network"
+  security_groups = [aws_security_group.nlb_sg.id]
 
   subnets = [
     aws_subnet.cluster_1a.id,

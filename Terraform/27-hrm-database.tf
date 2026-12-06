@@ -48,38 +48,6 @@ resource "aws_db_instance" "hrm_db" {
   tags = { Name = "cs3-hrm-db" }
 }
 
-resource "aws_security_group" "hrm_db_sg" {
-  name        = "hrm-db-security-group"
-  description = "HRM RDS: PostgreSQL from cluster nodes and Keycloak host only"
-  vpc_id      = aws_vpc.main.id
-
-  ingress {
-    description     = "PostgreSQL from the portal backend pods"
-    from_port       = 5432
-    to_port         = 5432
-    protocol        = "tcp"
-    security_groups = [aws_security_group.cluster_sg.id]
-  }
-
-  ingress {
-    description     = "PostgreSQL from the Keycloak host"
-    from_port       = 5432
-    to_port         = 5432
-    protocol        = "tcp"
-    security_groups = [aws_security_group.keycloak_sg.id]
-  }
-
-  ingress {
-    description     = "PostgreSQL management from the bastion (schema seeds)"
-    from_port       = 5432
-    to_port         = 5432
-    protocol        = "tcp"
-    security_groups = [aws_security_group.vpn_sg.id]
-  }
-
-  tags = { Name = "hrm-db-sg" }
-}
-
 # Secrets to SSM: the portal backend reads its DB password from here at
 # boot (injected as env in the pod manifest) — same handling class as
 # the Keycloak admin password above.

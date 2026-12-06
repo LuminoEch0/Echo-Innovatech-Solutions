@@ -1,28 +1,3 @@
-
-resource "aws_security_group" "soar_sg" {
-  name        = "soar-task-security-group"
-  description = "SOAR webhook listener: ingress only from monitoring (Grafana)"
-  vpc_id      = aws_vpc.main.id
-
-  ingress {
-    description     = "Alert webhook from Grafana"
-    from_port       = 8080
-    to_port         = 8080
-    protocol        = "tcp"
-    security_groups = [aws_security_group.monitoring_sg.id]
-  }
-
-  egress {
-    description = "Discord / DDB / CloudWatch / SQS via NAT + endpoints"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = { Name = "soar-sg" }
-}
-
 resource "aws_ecr_repository" "soar" {
   name                 = "cs2/soar-worker"
   image_tag_mutability = "MUTABLE"
