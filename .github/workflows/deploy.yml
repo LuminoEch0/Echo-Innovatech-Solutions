@@ -128,24 +128,43 @@ jobs:
           docker push $ECR/cs3/portal:latest
 
       - name: Sync k3s kubeconfig from server node
-        env:
-          VPN_BASTION_HOST: ${{ vars.VPN_BASTION_HOST }}
         run: |
           set -e
           mkdir -p /home/student/.kube
-          BASTION_IP="${VPN_BASTION_HOST:-$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=vpn-management-server" "Name=instance-state-name,Values=running" \
-            --query "Reservations[0].Instances[0].PublicIpAddress" --output text)}"
 
-          PROXY_CMD="ssh -i $HOME/.ssh/aws-lab -o StrictHostKeyChecking=accept-new -W %h:%p ec2-user@$BASTION_IP"
-          until ssh -i "$HOME/.ssh/aws-lab" -o StrictHostKeyChecking=accept-new -o ProxyCommand="$PROXY_CMD" \
-            ubuntu@10.0.50.10 "sudo test -f /etc/rancher/k3s/k3s.yaml" 2>/dev/null; do
-            echo "Waiting for k3s kubeconfig on 10.0.50.10..."
+          BASTION_IP=$(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=vpn-management-server" "Name=instance-state-name,Values=running" \
+            --query "Reservations[0].Instances[0].PublicIpAddress" --output text)
+
+          if [ -z "$BASTION_IP" ] || [ "$BASTION_IP" = "None" ]; then
+            echo "ERROR: Could not find running vpn-management-server public IP"
+            exit 1
+          fi
+          echo "Using live VPN bastion IP: $BASTION_IP"
+
+          ssh-keygen -R "$BASTION_IP" 2>/dev/null || true
+          ssh-keygen -R 10.0.50.10 2>/dev/null || true
+
+          PROXY_CMD="ssh -i $HOME/.ssh/aws-lab -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -W %h:%p ec2-user@$BASTION_IP"
+
+          READY=0
+          for i in $(seq 1 30); do
+            if ssh -i "$HOME/.ssh/aws-lab" -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new \
+              -o ProxyCommand="$PROXY_CMD" ubuntu@10.0.50.10 "sudo test -f /etc/rancher/k3s/k3s.yaml"; then
+              READY=1
+              break
+            fi
+            echo "Attempt $i/30: waiting for k3s kubeconfig on 10.0.50.10..."
             sleep 10
           done
 
-          ssh -i "$HOME/.ssh/aws-lab" -o StrictHostKeyChecking=accept-new -o ProxyCommand="$PROXY_CMD" \
-            ubuntu@10.0.50.10 "sudo cat /etc/rancher/k3s/k3s.yaml" \
+          if [ "$READY" -ne 1 ]; then
+            echo "ERROR: Timed out waiting for /etc/rancher/k3s/k3s.yaml on 10.0.50.10"
+            exit 1
+          fi
+
+          ssh -i "$HOME/.ssh/aws-lab" -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new \
+            -o ProxyCommand="$PROXY_CMD" ubuntu@10.0.50.10 "sudo cat /etc/rancher/k3s/k3s.yaml" \
             | sed 's/127\.0\.0\.1/10.0.50.10/g' > /home/student/.kube/cs3-k3s.config
           chmod 600 /home/student/.kube/cs3-k3s.config
 
