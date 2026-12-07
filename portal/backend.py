@@ -336,14 +336,15 @@ def request_status(req_id):
 # ── GitHub workflow dispatch (uses the PAT; the runner is the only
 #    other holder of workflow-writing rights) ─────────────────────
 def dispatch_workflow(workflow, inputs):
+    str_inputs = {k: str(v) for k, v in inputs.items()}
     r = requests.post(
         f"{GITHUB_API}/repos/{GITHUB_REPO}/actions/workflows/{workflow}/dispatches",
         headers={"Authorization": f"Bearer {GITHUB_TOKEN}",
-                  "Accept": "application/vnd.github+json"},
-        json={"ref": "main", "inputs": inputs}, timeout=10,
+                 "Accept": "application/vnd.github+json"},
+        json={"ref": "main", "inputs": str_inputs}, timeout=10,
     )
     if r.status_code not in (200, 204):
-        audit("dispatch-failed", "portal", {"workflow": workflow, "rc": r.status_code})
+        audit("dispatch-failed", "portal", {"workflow": workflow, "rc": r.status_code, "body": r.text[:300]})
         return {}
     runs = requests.get(
         f"{GITHUB_API}/repos/{GITHUB_REPO}/actions/workflows/{workflow}/runs",

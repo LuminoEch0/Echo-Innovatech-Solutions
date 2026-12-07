@@ -38,6 +38,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  id-token: write
   contents: read
 
 env:
@@ -45,8 +46,7 @@ env:
   PORTAL_TOKEN: ${{ secrets.CS3_PORTAL_TOKEN }}
   KEYCLOAK_ADMIN_URL: https://keycloak.internal.domain:8443
   KEYCLOAK_REALM: innovatech
-  KEYCLOAK_ADMIN: ${{ vars.KEYCLOAK_ADMIN }}
-  KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+  KEYCLOAK_ADMIN: kcadmin
 
 jobs:
   onboard:
@@ -55,6 +55,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::416291743382:role/app-github-deployer
+          aws-region: eu-central-1
 
       - name: Write the per-run workspace inventory
         run: |
@@ -71,16 +76,25 @@ jobs:
       - name: Keycloak — create user, one-time password, role group
         run: |
           set -e
-          # Admin session
+          KC_ADMIN_PASS=$(aws ssm get-parameter \
+            --name /cs3/keycloak/admin-password \
+            --with-decryption \
+            --query Parameter.Value \
+            --output text)
+
           TOKEN=$(curl -sk -X POST "$KEYCLOAK_ADMIN_URL/realms/master/protocol/openid-connect/token" \
             -d grant_type=password -d client_id=admin-cli \
-            -d username="$KEYCLOAK_ADMIN" -d password="$KEYCLOAK_ADMIN_PASSWORD" | jq -r .access_token)
+            -d username="$KEYCLOAK_ADMIN" -d password="$KC_ADMIN_PASS" | jq -r .access_token)
+
+          if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
+            echo "::error::Failed to obtain Keycloak admin token"
+            exit 1
+          fi
 
           # User (idempotent: fetch by username first)
           USER_ID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
             "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users?username=${{ inputs.employee_username }}&exact=true" | jq -r '.[0].id // empty')
 
-          # The passwords below are placeholders and should be replaced with secure, randomly generated passwords in a production environment.
           OTP="Welcome2026!"
           if [ -z "$USER_ID" ]; then
             curl -sk -X POST -H "Authorization: Bearer $TOKEN" \
@@ -101,7 +115,7 @@ jobs:
             "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/groups" \
             | jq -r --arg g "${{ inputs.employee_role }}" '.[] | select(.name == $g) | .id')
           if [ -z "$GID" ]; then
-            echo "::error::Keycloak group '${{ inputs.employee_role }}' not found — create the realm groups (hr-admin, employee, developer) first (Build Notes item)"
+            echo "::error::Keycloak group '${{ inputs.employee_role }}' not found"
             exit 1
           fi
           curl -sk --fail-with-body -X PUT -H "Authorization: Bearer $TOKEN" \

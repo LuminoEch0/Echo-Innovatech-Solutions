@@ -175,18 +175,24 @@ jobs:
           RESOLVE_ARG="keycloak.internal.domain:8443:10.0.50.20"
 
           KC_READY=0
-          for i in $(seq 1 30); do
+          for i in $(seq 1 60); do
             if curl -skf --connect-timeout 5 --resolve "$RESOLVE_ARG" "$KC_URL/realms/master" >/dev/null; then
               KC_READY=1
               break
             fi
-            echo "Attempt $i/30: waiting for Keycloak at 10.0.50.20:8443..."
+            echo "Attempt $i/60: waiting for Keycloak at 10.0.50.20:8443..."
             sleep 10
           done
 
           if [ "$KC_READY" -ne 1 ]; then
             echo "ERROR: Timed out waiting for Keycloak at 10.0.50.20:8443"
             curl -vk --connect-timeout 5 --resolve "$RESOLVE_ARG" "$KC_URL/realms/master" || true
+            BASTION_IP=$(aws ec2 describe-instances \
+              --filters "Name=tag:Name,Values=vpn-management-server" "Name=instance-state-name,Values=running" \
+              --query "Reservations[0].Instances[0].PublicIpAddress" --output text)
+            ssh -i "$HOME/.ssh/aws-lab" -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new \
+              -o ProxyCommand="ssh -i $HOME/.ssh/aws-lab -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -W %h:%p ec2-user@$BASTION_IP" \
+              ec2-user@10.0.50.20 "sudo docker ps -a; sudo docker logs --tail 40 keycloak 2>&1 || sudo tail -n 40 /var/log/cloud-init-output.log" || true
             exit 1
           fi
 
@@ -265,7 +271,7 @@ jobs:
           if [ -z "$HR_UID" ]; then
             curl -skf --resolve "$RESOLVE_ARG" -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
               "$KC_URL/admin/realms/innovatech/users" \
-              -d '{"username":"hradmin","email":"hradmin@innovatech.local","enabled":true,"emailVerified":true}'
+              -d '{"username":"hradmin","email":"hradmin@innovatech.local","firstName":"HR","lastName":"Admin","enabled":true,"emailVerified":true}'
             HR_UID=$(curl -skf --resolve "$RESOLVE_ARG" -H "Authorization: Bearer $TOKEN" \
               "$KC_URL/admin/realms/innovatech/users?username=hradmin&exact=true" | jq -r '.[0].id')
             curl -skf --resolve "$RESOLVE_ARG" -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -308,8 +314,13 @@ jobs:
             --dry-run=client -o yaml | kubectl apply -f -
           kubectl apply -f "$MANIFEST"
 
-          PATCH=$(printf '{"stringData":{"KEYCLOAK_CLIENT_SECRET":"%s","GITHUB_TOKEN":"%s","PORTAL_TOKEN":"%s"}}' \
-            "$KEYCLOAK_CLIENT_SECRET" "$GITHUB_PAT" "$CS3_PORTAL_TOKEN")
+          PATCH=$(jq -n \
+            --arg kc "$KEYCLOAK_CLIENT_SECRET" \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg gh "$GITHUB_PAT" \
+            --arg pt "$CS3_PORTAL_TOKEN" \
+            '{stringData:{KEYCLOAK_CLIENT_SECRET:$kc,GITHUB_REPO:$repo,GITHUB_TOKEN:$gh,PORTAL_TOKEN:$pt}}')
           kubectl -n portal patch secret portal-env --type merge -p "$PATCH"
           kubectl -n portal set image deployment/portal portal=$ECR/cs3/portal:latest
-          kubectl -n portal rollout status deployment/portal --timeout=180s 
+          kubectl -n portal rollout restart deployment/portal
+          kubectl -n portal rollout status deployment/portal --timeout=180s

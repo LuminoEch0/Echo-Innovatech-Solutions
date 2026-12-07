@@ -385,6 +385,25 @@ resource "aws_vpc_security_group_ingress_rule" "nlb_https_from_vpc" {
   cidr_ipv4         = "10.0.0.0/16"
 }
 
+resource "aws_vpc_security_group_ingress_rule" "nlb_http_from_onprem" {
+  for_each          = toset([var.onprem_cidr, "172.16.20.0/24"])
+  security_group_id = aws_security_group.nlb_sg.id
+  description       = "Portal HTTP callback from the on-prem lab via IPsec (${each.key})"
+  from_port         = 80
+  to_port           = 80
+  ip_protocol       = "tcp"
+  cidr_ipv4         = each.value
+}
+
+resource "aws_vpc_security_group_ingress_rule" "nlb_http_from_vpc" {
+  security_group_id = aws_security_group.nlb_sg.id
+  description       = "Portal HTTP callback from the VPC"
+  from_port         = 80
+  to_port           = 80
+  ip_protocol       = "tcp"
+  cidr_ipv4         = "10.0.0.0/16"
+}
+
 resource "aws_vpc_security_group_egress_rule" "nlb_all_out" {
   security_group_id = aws_security_group.nlb_sg.id
   description       = "Forward to Traefik NodePort on the nodes"

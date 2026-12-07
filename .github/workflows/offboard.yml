@@ -64,6 +64,12 @@ jobs:
       - name: Keycloak — disable the user (kept for audit, not deleted)
         run: |
           set -e
+          KC_ADMIN_PASS=$(aws ssm get-parameter \
+            --name /cs3/keycloak/admin-password \
+            --with-decryption \
+            --query Parameter.Value \
+            --output text)
+
           TOKEN=$(curl -sk -X POST "$KEYCLOAK_ADMIN_URL/realms/master/protocol/openid-connect/token" \
             -d grant_type=password -d client_id=admin-cli \
             -d username="$KEYCLOAK_ADMIN" -d password="$KEYCLOAK_ADMIN_PASSWORD" | jq -r .access_token)
