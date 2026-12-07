@@ -121,3 +121,21 @@ resource "aws_iam_instance_profile" "keycloak_profile" {
   name = "cs3-keycloak-host-profile"
   role = aws_iam_role.keycloak_role.name
 }
+
+resource "aws_iam_role_policy" "cluster_node_ecr_pull" {
+  name = "cs3-cluster-node-ecr-pull"
+  role = aws_iam_role.cluster_node_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "ecr:GetAuthorizationToken",
+        "ecr:BatchGetImage",
+        "ecr:GetDownloadUrlForLayer"
+      ]
+      Resource = "*"
+    }]
+  })
+}
