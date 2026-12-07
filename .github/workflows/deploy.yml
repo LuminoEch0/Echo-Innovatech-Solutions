@@ -168,7 +168,7 @@ jobs:
             | sed 's/127\.0\.0\.1/10.0.50.10/g' > /home/student/.kube/cs3-k3s.config
           chmod 600 /home/student/.kube/cs3-k3s.config
 
-        - name: Bootstrap Keycloak realm, groups, and portal client
+      - name: Bootstrap Keycloak realm, groups, and portal client
         run: |
           set -e
           KC_URL="https://keycloak.internal.domain:8443"
@@ -312,4 +312,4 @@ jobs:
             "$KEYCLOAK_CLIENT_SECRET" "$GITHUB_PAT" "$CS3_PORTAL_TOKEN")
           kubectl -n portal patch secret portal-env --type merge -p "$PATCH"
           kubectl -n portal set image deployment/portal portal=$ECR/cs3/portal:latest
-          kubectl -n portal rollout status deployment/portal --timeout=180s
+          kubectl -n portal rollout status deployment/portal --timeout=180s 
