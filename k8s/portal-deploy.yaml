@@ -73,6 +73,8 @@ spec:
     metadata:
       labels: { app: portal }
     spec:
+      imagePullSecrets:
+        - name: ecr-registry
       containers:
         - name: portal
           image: REPLACE_AT_DEPLOY/portal:latest
