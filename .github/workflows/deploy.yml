@@ -129,7 +129,7 @@ jobs:
 
       - name: Patch and apply the k3s manifests
         env:
-          KUBECONFIG: /home/runner/.kube/cs3-k3s.config   # copied once from the server node (Build Notes)
+          KUBECONFIG: /home/student/.kube/cs3-k3s.config   # copied once from the server node (Build Notes)
         run: |
           set -e
           ACCOUNT=$(aws sts get-caller-identity --query Account --output text)

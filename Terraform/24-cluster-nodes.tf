@@ -61,7 +61,7 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable sh -s - server \
   --node-ip ${var.k3s_server_ip} \
   --advertise-address ${var.k3s_server_ip} \
   --token ${random_password.k3s_token.result} \
-  --write-kubeconfig-mode 644 
+  --write-kubeconfig-mode 644 \
   --etcd-s3 \
   --etcd-s3-endpoint s3.eu-central-1.amazonaws.com \
   --etcd-s3-bucket cs3-etcd-snapshots-${data.aws_caller_identity.current.account_id} \

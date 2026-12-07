@@ -42,16 +42,14 @@ mkdir -p /etc/ipsec.d
 grep -q 'ipsec.d/\*.conf' /etc/ipsec.conf || echo 'include /etc/ipsec.d/*.conf' >> /etc/ipsec.conf
 grep -q 'ipsec.d/\*.secrets' /etc/ipsec.secrets || echo 'include /etc/ipsec.d/*.secrets' >> /etc/ipsec.secrets
 cat > /etc/ipsec.d/onprem.conf <<'IPSEC_EOF'
-conn onprem
+conn onprem-base
     type=tunnel
-    auto=add
     authby=secret
     left=%defaultroute
     leftid=${data.aws_eip.tunnel.public_ip}
     leftsubnet=10.0.0.0/16
     right=%any
     rightid=%any
-    rightsubnet=172.16.2.0/24,172.16.20.0/24
     ikev2=insist
     ike=aes256-sha2_256;dh14
     esp=aes256-sha2_256;dh14
@@ -62,6 +60,16 @@ conn onprem
     dpdaction=clear
     encapsulation=yes
     fragmentation=yes
+
+conn onprem-mgmt
+    also=onprem-base
+    auto=add
+    rightsubnet=172.16.2.0/24
+
+conn onprem-workspaces
+    also=onprem-base
+    auto=add
+    rightsubnet=172.16.20.0/24
 IPSEC_EOF
 cat > /etc/ipsec.d/onprem.secrets <<PSK_EOF
 %any %any : PSK "${var.tunnel_psk}"
