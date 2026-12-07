@@ -7,7 +7,7 @@ resource "random_password" "soar_token" {
 resource "aws_sqs_queue" "soar_dlq" {
   name                      = "cs2-soar-dlq"
   message_retention_seconds = 1209600 # 14 days
-  tags = { Name = "cs2-soar-dlq" }
+  tags                      = { Name = "cs2-soar-dlq" }
 }
 
 resource "aws_sqs_queue" "soar_events" {

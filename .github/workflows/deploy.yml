@@ -168,14 +168,27 @@ jobs:
             | sed 's/127\.0\.0\.1/10.0.50.10/g' > /home/student/.kube/cs3-k3s.config
           chmod 600 /home/student/.kube/cs3-k3s.config
 
-      - name: Bootstrap Keycloak realm, groups, and portal client
+        - name: Bootstrap Keycloak realm, groups, and portal client
         run: |
           set -e
           KC_URL="https://keycloak.internal.domain:8443"
-          until curl -skf "$KC_URL/realms/master" >/dev/null; do
-            echo "Waiting for Keycloak..."
+          RESOLVE_ARG="keycloak.internal.domain:8443:10.0.50.20"
+
+          KC_READY=0
+          for i in $(seq 1 30); do
+            if curl -skf --connect-timeout 5 --resolve "$RESOLVE_ARG" "$KC_URL/realms/master" >/dev/null; then
+              KC_READY=1
+              break
+            fi
+            echo "Attempt $i/30: waiting for Keycloak at 10.0.50.20:8443..."
             sleep 10
           done
+
+          if [ "$KC_READY" -ne 1 ]; then
+            echo "ERROR: Timed out waiting for Keycloak at 10.0.50.20:8443"
+            curl -vk --connect-timeout 5 --resolve "$RESOLVE_ARG" "$KC_URL/realms/master" || true
+            exit 1
+          fi
 
           KC_ADMIN_PASS=$(aws ssm get-parameter \
             --name /cs3/keycloak/admin-password \
@@ -183,29 +196,29 @@ jobs:
             --query Parameter.Value \
             --output text)
 
-          TOKEN=$(curl -sk -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
+          TOKEN=$(curl -sk --resolve "$RESOLVE_ARG" -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
             -d grant_type=password \
             -d client_id=admin-cli \
             -d username="kcadmin" \
             -d password="$KC_ADMIN_PASS" | jq -r .access_token)
 
           # 1. Realm: innovatech
-          if ! curl -skf -H "Authorization: Bearer $TOKEN" "$KC_URL/admin/realms/innovatech" >/dev/null; then
-            curl -skf -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+          if ! curl -skf --resolve "$RESOLVE_ARG" -H "Authorization: Bearer $TOKEN" "$KC_URL/admin/realms/innovatech" >/dev/null; then
+            curl -skf --resolve "$RESOLVE_ARG" -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
               "$KC_URL/admin/realms" -d '{"realm":"innovatech","enabled":true}'
           fi
 
           # 2. Realm groups: hr-admin, employee, developer
-          EXISTING_GROUPS=$(curl -skf -H "Authorization: Bearer $TOKEN" "$KC_URL/admin/realms/innovatech/groups")
+          EXISTING_GROUPS=$(curl -skf --resolve "$RESOLVE_ARG" -H "Authorization: Bearer $TOKEN" "$KC_URL/admin/realms/innovatech/groups")
           for GRP in hr-admin employee developer; do
             if ! echo "$EXISTING_GROUPS" | jq -e --arg g "$GRP" '.[] | select(.name == $g)' >/dev/null; then
-              curl -skf -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+              curl -skf --resolve "$RESOLVE_ARG" -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
                 "$KC_URL/admin/realms/innovatech/groups" -d "{\"name\":\"$GRP\"}"
             fi
           done
 
           # 3. OIDC client: portal (with groups mapper for /userinfo)
-          CLIENT_UUID=$(curl -skf -H "Authorization: Bearer $TOKEN" \
+          CLIENT_UUID=$(curl -skf --resolve "$RESOLVE_ARG" -H "Authorization: Bearer $TOKEN" \
             "$KC_URL/admin/realms/innovatech/clients?clientId=portal" | jq -r '.[0].id // empty')
 
           CLIENT_PAYLOAD=$(jq -n --arg sec "$KEYCLOAK_CLIENT_SECRET" '{
@@ -239,28 +252,28 @@ jobs:
           }')
 
           if [ -z "$CLIENT_UUID" ]; then
-            curl -skf -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+            curl -skf --resolve "$RESOLVE_ARG" -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
               "$KC_URL/admin/realms/innovatech/clients" -d "$CLIENT_PAYLOAD"
           else
-            curl -skf -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+            curl -skf --resolve "$RESOLVE_ARG" -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
               "$KC_URL/admin/realms/innovatech/clients/$CLIENT_UUID" -d "$CLIENT_PAYLOAD"
           fi
 
           # 4. Initial HR admin user (hradmin / Welcome2026!)
-          HR_UID=$(curl -skf -H "Authorization: Bearer $TOKEN" \
+          HR_UID=$(curl -skf --resolve "$RESOLVE_ARG" -H "Authorization: Bearer $TOKEN" \
             "$KC_URL/admin/realms/innovatech/users?username=hradmin&exact=true" | jq -r '.[0].id // empty')
           if [ -z "$HR_UID" ]; then
-            curl -skf -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+            curl -skf --resolve "$RESOLVE_ARG" -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
               "$KC_URL/admin/realms/innovatech/users" \
               -d '{"username":"hradmin","email":"hradmin@innovatech.local","enabled":true,"emailVerified":true}'
-            HR_UID=$(curl -skf -H "Authorization: Bearer $TOKEN" \
+            HR_UID=$(curl -skf --resolve "$RESOLVE_ARG" -H "Authorization: Bearer $TOKEN" \
               "$KC_URL/admin/realms/innovatech/users?username=hradmin&exact=true" | jq -r '.[0].id')
-            curl -skf -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+            curl -skf --resolve "$RESOLVE_ARG" -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
               "$KC_URL/admin/realms/innovatech/users/$HR_UID/reset-password" \
               -d '{"type":"password","value":"Welcome2026!","temporary":false}'
-            HR_GID=$(curl -skf -H "Authorization: Bearer $TOKEN" \
+            HR_GID=$(curl -skf --resolve "$RESOLVE_ARG" -H "Authorization: Bearer $TOKEN" \
               "$KC_URL/admin/realms/innovatech/groups" | jq -r '.[] | select(.name == "hr-admin") | .id')
-            curl -skf -X PUT -H "Authorization: Bearer $TOKEN" \
+            curl -skf --resolve "$RESOLVE_ARG" -X PUT -H "Authorization: Bearer $TOKEN" \
               "$KC_URL/admin/realms/innovatech/users/$HR_UID/groups/$HR_GID"
           fi
 

@@ -4,7 +4,7 @@ data "aws_caller_identity" "current" {}
 resource "aws_s3_bucket" "loki" {
   bucket        = "cs2-loki-${data.aws_caller_identity.current.account_id}"
   force_destroy = true
-  tags = { Name = "cs2-loki-logs" }
+  tags          = { Name = "cs2-loki-logs" }
 }
 
 resource "aws_s3_bucket_public_access_block" "loki" {
@@ -32,5 +32,5 @@ resource "aws_vpc_endpoint" "s3" {
   service_name      = "com.amazonaws.eu-central-1.s3"
   vpc_endpoint_type = "Gateway"
   route_table_ids   = [aws_route_table.private_rt.id]
-  tags = { Name = "s3-gateway-endpoint" }
+  tags              = { Name = "s3-gateway-endpoint" }
 }

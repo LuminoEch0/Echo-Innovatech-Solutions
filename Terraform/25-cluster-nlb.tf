@@ -10,7 +10,7 @@ resource "aws_lb" "cluster_nlb" {
   name               = "k3s-cluster-nlb"
   internal           = true
   load_balancer_type = "network"
-  security_groups = [aws_security_group.nlb_sg.id]
+  security_groups    = [aws_security_group.nlb_sg.id]
 
   subnets = [
     aws_subnet.cluster_1a.id,
@@ -27,9 +27,9 @@ resource "aws_lb_target_group" "traefik_ingress" {
   vpc_id   = aws_vpc.main.id
 
   health_check {
-    protocol   = "TCP"
-    port       = "30080"
-    interval   = 10
+    protocol            = "TCP"
+    port                = "30080"
+    interval            = 10
     healthy_threshold   = 2
     unhealthy_threshold = 2
   }
@@ -54,7 +54,7 @@ resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.cluster_nlb.arn
   port              = "443"
   protocol          = "TLS"
-  certificate_arn   = aws_acm_certificate.web.arn   # the same as cs2
+  certificate_arn   = aws_acm_certificate.web.arn # the same as cs2
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
 
   default_action {

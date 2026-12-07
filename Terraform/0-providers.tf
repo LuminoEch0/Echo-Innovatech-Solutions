@@ -15,9 +15,9 @@ terraform {
     }
   }
   backend "s3" {
-    bucket       = "fontys-cs-tfstate-innovatech"   
-    key          = "cs2/terraform.tfstate"
-    region       = "eu-central-1"
+    bucket = "fontys-cs-tfstate-innovatech"
+    key    = "cs2/terraform.tfstate"
+    region = "eu-central-1"
     # encrypt      = true               
     use_lockfile = true
   }

@@ -11,7 +11,7 @@
 resource "aws_s3_bucket" "etcd_snapshots" {
   bucket        = "cs3-etcd-snapshots-${data.aws_caller_identity.current.account_id}"
   force_destroy = true
-  tags = { Name = "cs3-etcd-snapshots" }
+  tags          = { Name = "cs3-etcd-snapshots" }
 }
 
 resource "aws_s3_bucket_public_access_block" "etcd_snapshots" {

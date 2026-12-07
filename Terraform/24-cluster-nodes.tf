@@ -31,7 +31,7 @@ resource "aws_instance" "k3s_server" {
   vpc_security_group_ids      = [aws_security_group.cluster_sg.id]
   associate_public_ip_address = false
   key_name                    = aws_key_pair.management_key.key_name
-  iam_instance_profile = aws_iam_instance_profile.cluster_node_profile.name
+  iam_instance_profile        = aws_iam_instance_profile.cluster_node_profile.name
 
   root_block_device {
     volume_size = 30
@@ -176,7 +176,7 @@ resource "aws_instance" "k3s_agent" {
   private_ip             = var.k3s_agent_ip
   vpc_security_group_ids = [aws_security_group.cluster_sg.id]
   key_name               = aws_key_pair.management_key.key_name
-  iam_instance_profile = aws_iam_instance_profile.cluster_node_profile.name
+  iam_instance_profile   = aws_iam_instance_profile.cluster_node_profile.name
 
   root_block_device {
     volume_size = 30

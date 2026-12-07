@@ -17,9 +17,9 @@ data "aws_ami" "amazon_linux_2023" {
 # 2. Launch Template: Installs Docker & runs containerized web app with auto-restart
 resource "aws_launch_template" "web_lt" {
   name_prefix   = "web-server-template-"
-  image_id = data.aws_ami.amazon_linux_2023.id # This could be used in case of uunexisting updates from terraform apply "ami-06121aa3085b6f918"
+  image_id      = data.aws_ami.amazon_linux_2023.id # This could be used in case of uunexisting updates from terraform apply "ami-06121aa3085b6f918"
   instance_type = "t3.micro"
-  key_name      = aws_key_pair.management_key.key_name  
+  key_name      = aws_key_pair.management_key.key_name
 
   network_interfaces {
     associate_public_ip_address = false
@@ -161,7 +161,7 @@ resource "aws_launch_template" "web_lt" {
 
 # 3. Auto Scaling Group across Private Compute Subnets AZ-1A and AZ-1B
 resource "aws_autoscaling_group" "web_asg" {
-  name_prefix         = "web-asg-"
+  name_prefix = "web-asg-"
   vpc_zone_identifier = [
     aws_subnet.private_web_1a.id,
     aws_subnet.private_web_1b.id
@@ -179,15 +179,15 @@ resource "aws_autoscaling_group" "web_asg" {
     version = aws_launch_template.web_lt.latest_version
   }
 
-    instance_refresh {
+  instance_refresh {
     strategy = "Rolling"
-    
+
     preferences {
       # 100% means it will spin up 2 new instances first before terminating the 2 old ones (Zero Downtime)
-      min_healthy_percentage = 100 
-      
+      min_healthy_percentage = 100
+
       # How long to wait (seconds) for Docker, Nginx, and Python to stand up and pass target group checks
-      instance_warmup        = 300 
+      instance_warmup = 300
     }
   }
 
@@ -209,6 +209,6 @@ resource "aws_autoscaling_policy" "request_count_target" {
       predefined_metric_type = "ALBRequestCountPerTarget"
       resource_label         = "${aws_lb.main_alb.arn_suffix}/${aws_lb_target_group.web_tg.arn_suffix}"
     }
-    target_value = 30    # requests/sec per target — matches your measured ceiling!
+    target_value = 30 # requests/sec per target — matches your measured ceiling!
   }
 }

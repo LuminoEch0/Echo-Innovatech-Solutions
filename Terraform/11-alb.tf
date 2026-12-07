@@ -4,7 +4,7 @@ resource "aws_lb" "main_alb" {
   internal           = false
   load_balancer_type = "application"
   security_groups    = [aws_security_group.alb_sg.id]
-  
+
   # ALB requires public subnets in at least 2 Availability Zones
   subnets = [
     aws_subnet.public_1a.id,

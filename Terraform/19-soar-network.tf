@@ -3,14 +3,14 @@ resource "aws_subnet" "soar_1a" {
   vpc_id            = aws_vpc.main.id
   cidr_block        = "10.0.40.0/24"
   availability_zone = "eu-central-1a"
-  tags = { Name = "private-soar-subnet-1a" }
+  tags              = { Name = "private-soar-subnet-1a" }
 }
 
 resource "aws_subnet" "soar_1b" {
   vpc_id            = aws_vpc.main.id
   cidr_block        = "10.0.41.0/24"
   availability_zone = "eu-central-1b"
-  tags = { Name = "private-soar-subnet-1b" }
+  tags              = { Name = "private-soar-subnet-1b" }
 }
 
 resource "aws_route_table_association" "soar_1a" {
@@ -54,5 +54,5 @@ resource "aws_vpc_endpoint" "dynamodb" {
   service_name      = "com.amazonaws.${var.aws_region}.dynamodb"
   vpc_endpoint_type = "Gateway"
   route_table_ids   = [aws_route_table.private_rt.id]
-  tags = { Name = "dynamodb-gateway-endpoint" }
+  tags              = { Name = "dynamodb-gateway-endpoint" }
 }

@@ -115,10 +115,10 @@ resource "aws_instance" "monitoring_server" {
   key_name             = aws_key_pair.management_key.key_name
 
   metadata_options {
-  http_endpoint               = "enabled"
-  http_tokens                 = "required"
-  http_put_response_hop_limit = 2
-}
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
 
   user_data_base64 = base64gzip(<<-EOF
 #!/bin/bash

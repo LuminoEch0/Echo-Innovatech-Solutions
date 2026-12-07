@@ -2,7 +2,7 @@ resource "aws_ecr_repository" "soar" {
   name                 = "cs2/soar-worker"
   image_tag_mutability = "MUTABLE"
   force_delete         = true
-  tags = { Name = "cs2-soar-worker" }
+  tags                 = { Name = "cs2-soar-worker" }
 }
 
 resource "aws_cloudwatch_log_group" "soar" {
@@ -54,14 +54,14 @@ resource "aws_ecs_task_definition" "soar" {
       ]
 
       environment = [
-        { name = "QUEUE_URL",           value = aws_sqs_queue.soar_events.url },
-        { name = "DLQ_URL",             value = aws_sqs_queue.soar_dlq.url },
-        { name = "DDB_TABLE",           value = aws_dynamodb_table.soar_events.name },
-        { name = "NACL_ID",             value = aws_network_acl.public_vpn.id },
-        { name = "NACL_TTL_SECONDS",    value = "600" },
+        { name = "QUEUE_URL", value = aws_sqs_queue.soar_events.url },
+        { name = "DLQ_URL", value = aws_sqs_queue.soar_dlq.url },
+        { name = "DDB_TABLE", value = aws_dynamodb_table.soar_events.name },
+        { name = "NACL_ID", value = aws_network_acl.public_vpn.id },
+        { name = "NACL_TTL_SECONDS", value = "600" },
         { name = "DISCORD_WEBHOOK_URL", value = var.discord_webhook_url },
-        { name = "WEBHOOK_TOKEN",       value = random_password.soar_token.result },
-        { name = "AWS_REGION",          value = var.aws_region }
+        { name = "WEBHOOK_TOKEN", value = random_password.soar_token.result },
+        { name = "AWS_REGION", value = var.aws_region }
       ]
 
       logConfiguration = {

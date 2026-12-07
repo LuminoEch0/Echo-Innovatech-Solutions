@@ -20,7 +20,8 @@ resource "aws_instance" "keycloak" {
   associate_public_ip_address = false
   key_name                    = aws_key_pair.management_key.key_name
 
-  iam_instance_profile = aws_iam_instance_profile.keycloak_profile.name
+  iam_instance_profile        = aws_iam_instance_profile.keycloak_profile.name
+  user_data_replace_on_change = true
 
   credit_specification {
     cpu_credits = "standard"
@@ -99,6 +100,9 @@ dnf install -y postgresql15
 until pg_isready -h ${aws_db_instance.hrm_db.address} -p 5432 -U hrmadmin; do sleep 10; done
 PGPASSWORD='${random_password.hrm_db.result}' psql -h ${aws_db_instance.hrm_db.address} -U hrmadmin -d hrm <<SQL
 SELECT 'CREATE ROLE kcdbadmin LOGIN PASSWORD ''${random_password.keycloak_db.result}''' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='kcdbadmin')\gexec
+CREATE ROLE kcdbadmin LOGIN PASSWORD '${random_password.keycloak_db.result}';
+GRANT kcdbadmin TO hrmadmin;
+CREATE DATABASE keycloak OWNER kcdbadmin;
 SELECT 'CREATE DATABASE keycloak OWNER kcdbadmin' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname='keycloak')\gexec
 SQL
 
@@ -115,6 +119,10 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
   -subj "/CN=keycloak.internal.domain" \
   -addext "subjectAltName=DNS:keycloak.internal.domain"
 
+chown -R 1000:1000 /opt/kc
+chmod 644 /opt/kc/tls.crt
+chmod 600 /opt/kc/tls.key
+
 docker run -d --name node-exporter --restart always --pid host \
   --network host prom/node-exporter:v1.8.2
 
@@ -130,7 +138,7 @@ docker run -d --name keycloak --restart always \
   -e KC_DB_PASSWORD='${random_password.keycloak_db.result}' \
   -e KC_HOSTNAME=keycloak.internal.domain \
   -e KC_HTTP_ENABLED=false \
-  -e KC_PROXY=edge \
+  -e KC_PROXY_HEADERS=xforwarded \
   quay.io/keycloak/keycloak:26.0.8 \
   start --https-port=8443 \
         --https-certificate-file=/certs/tls.crt \

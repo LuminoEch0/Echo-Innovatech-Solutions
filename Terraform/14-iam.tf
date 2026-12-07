@@ -56,8 +56,8 @@ resource "aws_iam_role_policy" "monitoring_cloudwatch" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect = "Allow"
-      Action = ["cloudwatch:ListMetrics", "cloudwatch:GetMetricData", "cloudwatch:GetMetricStatistics"]
+      Effect   = "Allow"
+      Action   = ["cloudwatch:ListMetrics", "cloudwatch:GetMetricData", "cloudwatch:GetMetricStatistics"]
       Resource = "*"
     }]
   })
@@ -110,21 +110,21 @@ resource "aws_iam_role_policy" "monitoring_soar_logs" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid    = "DescribeLogGroups"
-        Effect = "Allow"
-        Action = ["logs:DescribeLogGroups"]
+        Sid      = "DescribeLogGroups"
+        Effect   = "Allow"
+        Action   = ["logs:DescribeLogGroups"]
         Resource = "*"
       },
       {
-        Sid    = "ReadSoarLogStreams"
-        Effect = "Allow"
-        Action = ["logs:DescribeLogStreams", "logs:FilterLogEvents", "logs:StartQuery"]
+        Sid      = "ReadSoarLogStreams"
+        Effect   = "Allow"
+        Action   = ["logs:DescribeLogStreams", "logs:FilterLogEvents", "logs:StartQuery"]
         Resource = "arn:aws:logs:eu-central-1:416291743382:log-group:/ecs/cs2-soar:*"
       },
       {
-        Sid    = "RetrieveLogQueryResults"
-        Effect = "Allow"
-        Action = ["logs:GetQueryResults", "logs:StopQuery"]
+        Sid      = "RetrieveLogQueryResults"
+        Effect   = "Allow"
+        Action   = ["logs:GetQueryResults", "logs:StopQuery"]
         Resource = "*"
       }
     ]
