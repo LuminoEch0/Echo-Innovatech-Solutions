@@ -265,10 +265,11 @@ resource "aws_vpc_security_group_ingress_rule" "tunnel_natt_in" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "tunnel_all_from_onprem" {
+  for_each          = toset([var.onprem_cidr, "172.16.20.0/24"])
   security_group_id = aws_security_group.tunnel_sg.id
-  description       = "All traffic from the lab via IPsec (transit + DNS to dnsmasq)"
+  description       = "All traffic from the lab via IPsec (${each.key})"
   ip_protocol       = "-1"
-  cidr_ipv4         = var.onprem_cidr
+  cidr_ipv4         = each.value
 }
 
 resource "aws_vpc_security_group_ingress_rule" "tunnel_all_from_vpc" {
