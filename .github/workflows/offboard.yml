@@ -78,7 +78,7 @@ jobs:
             -d grant_type=password -d client_id=admin-cli \
             -d username="$KEYCLOAK_ADMIN" -d password="$KC_ADMIN_PASS" | jq -r .access_token)
 
-          if [ -z "$TOKEN" ] \vert{}\vert{} [ "$TOKEN" = "null" ]; then
+          if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
             echo "::error::Failed to obtain Keycloak admin token"
             exit 1
           fi
@@ -96,16 +96,20 @@ jobs:
 
       - name: Prepare bootstrap SSH key
         run: |
-          if [ -n "$CS3_BOOTSTRAP_KEY" ]; then
-            printf '%s\n' "$CS3_BOOTSTRAP_KEY" > /tmp/cs3_bootstrap
+          if [ -f "$HOME/.ssh/cs3_bootstrap" ]; then
+            chmod 600 "$HOME/.ssh/cs3_bootstrap"
+            echo "BOOTSTRAP_KEY=$HOME/.ssh/cs3_bootstrap" >> "$GITHUB_ENV"
+          elif [ -n "$CS3_BOOTSTRAP_KEY" ]; then
+            printf '%s\n' "$CS3_BOOTSTRAP_KEY" | tr -d '\r' > /tmp/cs3_bootstrap
             chmod 600 /tmp/cs3_bootstrap
             echo "BOOTSTRAP_KEY=/tmp/cs3_bootstrap" >> "$GITHUB_ENV"
           else
-            echo "BOOTSTRAP_KEY=$HOME/.ssh/cs3_bootstrap" >> "$GITHUB_ENV"
+            echo "::error::No bootstrap SSH key found on runner or in CS3_BOOTSTRAP_KEY secret"
+            exit 1
           fi
         env:
           CS3_BOOTSTRAP_KEY: ${{ secrets.CS3_BOOTSTRAP_KEY }}
-
+        
       - name: Ansible — reverse applications, lock account, at the permanent address
         run: |
           set -e
