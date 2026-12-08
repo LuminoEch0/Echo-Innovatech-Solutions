@@ -38,6 +38,12 @@ net.ipv4.conf.default.rp_filter = 0
 net.ipv4.conf.ens5.rp_filter = 0
 SYSCTL
 sysctl --system
+mkdir -p /etc/systemd/network/70-ens5.network.d
+cat <<'NETD' > /etc/systemd/network/70-ens5.network.d/99-ipforward.conf
+[Network]
+IPForward=ipv4
+NETD
+systemctl reload systemd-networkd
 iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360
 
 mkdir -p /etc/ipsec.d

@@ -142,7 +142,8 @@ def index():
     conn = db()
     with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(
-            "SELECT r.*, e.name, w.address FROM lifecycle_requests r "
+            "SELECT r.*, e.name, COALESCE(w.address, r.inputs->>'ip') AS address "
+            "FROM lifecycle_requests r "
             "JOIN employees e ON e.id = r.employee_id "
             "LEFT JOIN workspace_registry w ON w.request_id = r.id "
             "ORDER BY r.created_at DESC LIMIT 20"
@@ -192,12 +193,20 @@ def onboard():
             )
             emp_id = cur.fetchone()[0]
 
-            # 2. registry row FIRST (pool minus registry = free — no double-book)
+# 2. registry row FIRST (pool minus registry = free — no double-book)
             cur.execute(
                 "INSERT INTO workspace_registry (address, employee_id, status, request_id) "
-                "VALUES (%s,%s,'in-progress',%s)",
+                "VALUES (%s,%s,'in-progress',%s) "
+                "ON CONFLICT (address) DO UPDATE SET "
+                "employee_id = EXCLUDED.employee_id, "
+                "status = 'in-progress', "
+                "request_id = EXCLUDED.request_id "
+                "WHERE workspace_registry.status = 'offboarded'",
                 (chosen_ip, emp_id, 0),  # request_id patched below
             )
+            if cur.rowcount == 0:
+                conn.rollback()
+                return render_template("error.html", msg="That address is not free"), 409
 
             # 3. lifecycle request row
             cur.execute(
