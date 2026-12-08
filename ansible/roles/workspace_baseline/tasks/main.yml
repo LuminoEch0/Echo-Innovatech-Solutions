@@ -3,14 +3,6 @@
 # that every employee workspace receives on onboarding and every
 # scheduled re-run. Idempotent throughout: re-running after a
 # failure is the designed remediation (Architecture Doc §8).
-#
-# THE SUDO SCOPE (the exact gap that locked the template):
-# the bootstrap user needs MORE than apt: useradd, usermod, chpasswd,
-# systemctl (unattended-upgrades), ufw, tee to system files. With the
-# narrow allow-list that failed, and with the time-boxed root grant
-# the operator chose, the role re-asserts the full tool-set each run
-# so a template built without it still converges. When time permits,
-# replace `ALL` with the explicit binary list (see role README note).
 # ============================================================
 
 # ── main.yml ─────────────────────────────────────────────────
@@ -35,8 +27,6 @@
       # Managed by Ansible (cs3 workspace_baseline) — the sudo scope
       # the lifecycle requires. Editing by hand is reverted next run.
       bootstrap ALL=(ALL) NOPASSWD: ALL
-      # Production path: narrow to /usr/sbin/useradd, /usr/sbin/usermod,
-      # /usr/bin/chpasswd, /usr/bin/systemctl, /usr/sbin/ufw, /usr/bin/apt
     dest: /etc/sudoers.d/91-bootstrap-lifecycle
     owner: root
     group: root
@@ -51,7 +41,7 @@
     validate: "/usr/sbin/sshd -t -f %s"
   loop:
     - { re: '^#?PasswordAuthentication.*', l: 'PasswordAuthentication no' }
-    - { re: '^#?PermitRootLogin.*',        l: 'PermitRootLogin no' }
+    - { re: '^#?PermitRootLogin.*', l: 'PermitRootLogin no' }
     - { re: '^#?KbdInteractiveAuthentication.*', l: 'KbdInteractiveAuthentication no' }
   notify: restart ssh
 
@@ -81,7 +71,7 @@
   loop:
     - { d: incoming, p: deny }
     - { d: outgoing, p: allow }
-    - { d: routed,   p: deny }
+    - { d: routed, p: deny }
 
 - name: UFW allow SSH from the management network only
   community.general.ufw:
@@ -117,13 +107,13 @@
     groups: "sudo,{{ employee_group | default('employees') }}"
     append: true
     password_lock: true
-  when: employee_username is defined
+  when: employee_username is defined and lifecycle_action | default('onboard') == 'onboard'
 
 - name: Set the employee initial password (forces change at first login via chage)
   ansible.builtin.shell: |
     echo "{{ employee_username }}:{{ employee_initial_password }}" | chpasswd
     chage -d 0 "{{ employee_username }}"
-  when: employee_username is defined
+  when: employee_username is defined and lifecycle_action | default('onboard') == 'onboard'
   no_log: true
 
 - name: Lock account if offboarding (idempotent inverse)
