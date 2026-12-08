@@ -38,11 +38,28 @@ net.ipv4.conf.default.rp_filter = 0
 net.ipv4.conf.ens5.rp_filter = 0
 SYSCTL
 sysctl --system
-mkdir -p /etc/systemd/network/70-ens5.network.d
-cat <<'NETD' > /etc/systemd/network/70-ens5.network.d/99-ipforward.conf
+mkdir -p /etc/systemd/networkd.conf.d
+cat <<'NETD' > /etc/systemd/networkd.conf.d/99-ipforward.conf
 [Network]
 IPForward=ipv4
 NETD
+
+cat <<'FWDUNIT' > /etc/systemd/system/enable-ip-forward.service
+[Unit]
+Description=Ensure IPv4 forwarding stays enabled after networkd
+After=systemd-networkd.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/sysctl -w net.ipv4.ip_forward=1
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+FWDUNIT
+systemctl daemon-reload
+systemctl enable --now enable-ip-forward.service
 systemctl reload systemd-networkd
 iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360
 
