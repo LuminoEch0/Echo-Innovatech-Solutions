@@ -272,25 +272,40 @@ def offboard():
     if not row:
         return render_template("error.html", msg="No live workspace for that employee"), 404
 
-    run = dispatch_workflow(
-        "offboard.yml",
-        {"employee_id": emp_id, "employee_name": row[2],"employee_username": row[3],
-         "employee_role": row[1], "workspace_ip": row[0]},
-    )
-
     conn = db()
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO lifecycle_requests (employee_id, kind, inputs, status, workflow_run_id, created_at) "
-            "VALUES (%s,'offboard',%s,'running',%s,now()) RETURNING id",
-            (emp_id, json.dumps({"ip": row[0]}), run.get("id")),
+            "INSERT INTO lifecycle_requests (employee_id, kind, inputs, status, created_at) "
+            "VALUES (%s,'offboard',%s,'dispatched',now()) RETURNING id",
+            (emp_id, json.dumps({"ip": row[0]})),
         )
         req_id = cur.fetchone()[0]
         cur.execute("UPDATE employees SET status='departing' WHERE id=%s", (emp_id,))
     conn.commit()
     conn.close()
 
-    audit("offboard-dispatch", user["preferred_username"], {"request": req_id, "ip": row[0]})
+    run = dispatch_workflow(
+        "offboard.yml",
+        {
+            "employee_id": emp_id,
+            "employee_name": row[2],
+            "employee_username": row[3],
+            "employee_role": row[1],
+            "workspace_ip": row[0],
+            "request_id": req_id,
+        },
+    )
+
+    conn = db()
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE lifecycle_requests SET workflow_run_id=%s, status='running' WHERE id=%s",
+            (run.get("id"), req_id),
+        )
+    conn.commit()
+    conn.close()
+
+    audit("offboard-dispatch", user["preferred_username"], {"request": req_id, "ip": row[0], "run": run.get("id")})
     return redirect(url_for("index"))
 
 
