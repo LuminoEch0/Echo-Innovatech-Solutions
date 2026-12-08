@@ -42,7 +42,6 @@ permissions:
   contents: read
 
 env:
-  BOOTSTRAP_KEY: ${{ secrets.CS3_BOOTSTRAP_KEY }}
   PORTAL_TOKEN: ${{ secrets.CS3_PORTAL_TOKEN }}
   KEYCLOAK_ADMIN_URL: https://keycloak.internal.domain:8443
   KEYCLOAK_REALM: innovatech
@@ -86,7 +85,7 @@ jobs:
             -d grant_type=password -d client_id=admin-cli \
             -d username="$KEYCLOAK_ADMIN" -d password="$KC_ADMIN_PASS" | jq -r .access_token)
 
-          if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
+          if [ -z "$TOKEN" ] \vert{}\vert{} [ "$TOKEN" = "null" ]; then
             echo "::error::Failed to obtain Keycloak admin token"
             exit 1
           fi
@@ -113,7 +112,7 @@ jobs:
           # Role group membership (group name == HR role name)
           GID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
             "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/groups" \
-            | jq -r --arg g "${{ inputs.employee_role }}" '.[] | select(.name == $g) | .id')
+            | jq -r --arg g "${{ inputs.employee_role }}" '.[] \vert{} select(.name == $g) | .id')
           if [ -z "$GID" ]; then
             echo "::error::Keycloak group '${{ inputs.employee_role }}' not found"
             exit 1
@@ -121,7 +120,19 @@ jobs:
           curl -sk --fail-with-body -X PUT -H "Authorization: Bearer $TOKEN" \
             "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users/$USER_ID/groups/$GID"
 
-          echo "One-time password for ${{ inputs.employee_name }}: $OTP" > onetime.txt
+          echo "One-time password for ${{ inputs.employee_name }}:$OTP" > onetime.txt
+
+      - name: Prepare bootstrap SSH key
+        run: |
+          if [ -n "$CS3_BOOTSTRAP_KEY" ]; then
+            printf '%s\n' "$CS3_BOOTSTRAP_KEY" > /tmp/cs3_bootstrap
+            chmod 600 /tmp/cs3_bootstrap
+            echo "BOOTSTRAP_KEY=/tmp/cs3_bootstrap" >> "$GITHUB_ENV"
+          else
+            echo "BOOTSTRAP_KEY=$HOME/.ssh/cs3_bootstrap" >> "$GITHUB_ENV"
+          fi
+        env:
+          CS3_BOOTSTRAP_KEY: ${{ secrets.CS3_BOOTSTRAP_KEY }}
 
       - name: Ansible — converge the workspace at the bootstrap address
         run: |
@@ -144,3 +155,7 @@ jobs:
           name: onetime-password-${{ inputs.employee_username }}
           path: onetime.txt
           retention-days: 1
+
+      - name: Clean up temporary bootstrap key
+        if: always()
+        run: rm -f /tmp/cs3_bootstrap

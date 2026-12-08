@@ -43,6 +43,7 @@
       ansible.builtin.uri:
         url: "https://portal.internal.domain/api/requests/{{ request_id }}/status"
         method: POST
+        validate_certs: false
         headers:
           Content-Type: application/json
           X-Portal-Token: "{{ lookup('env', 'PORTAL_TOKEN') }}"
@@ -91,6 +92,7 @@
       ansible.builtin.uri:
         url: "https://portal.internal.domain/api/requests/{{ request_id }}/status"
         method: POST
+        validate_certs: false
         headers:
           Content-Type: application/json
           X-Portal-Token: "{{ lookup('env', 'PORTAL_TOKEN') }}"

@@ -34,15 +34,14 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  id-token: write
   contents: read
 
 env:
-  BOOTSTRAP_KEY: ${{ secrets.CS3_BOOTSTRAP_KEY }}
   PORTAL_TOKEN: ${{ secrets.CS3_PORTAL_TOKEN }}
   KEYCLOAK_ADMIN_URL: https://keycloak.internal.domain:8443
   KEYCLOAK_REALM: innovatech
-  KEYCLOAK_ADMIN: ${{ vars.KEYCLOAK_ADMIN }}
-  KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+  KEYCLOAK_ADMIN: kcadmin
 
 jobs:
   offboard:
@@ -51,6 +50,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::416291743382:role/app-github-deployer
+          aws-region: eu-central-1
 
       - name: Write the per-run workspace inventory (permanent address)
         run: |
@@ -72,7 +76,12 @@ jobs:
 
           TOKEN=$(curl -sk -X POST "$KEYCLOAK_ADMIN_URL/realms/master/protocol/openid-connect/token" \
             -d grant_type=password -d client_id=admin-cli \
-            -d username="$KEYCLOAK_ADMIN" -d password="$KEYCLOAK_ADMIN_PASSWORD" | jq -r .access_token)
+            -d username="$KEYCLOAK_ADMIN" -d password="$KC_ADMIN_PASS" | jq -r .access_token)
+
+          if [ -z "$TOKEN" ] \vert{}\vert{} [ "$TOKEN" = "null" ]; then
+            echo "::error::Failed to obtain Keycloak admin token"
+            exit 1
+          fi
 
           USER_ID=$(curl -sk -H "Authorization: Bearer $TOKEN" \
             "$KEYCLOAK_ADMIN_URL/admin/realms/$KEYCLOAK_REALM/users?username=${{ inputs.employee_username || inputs.employee_name }}&exact=true" | jq -r '.[0].id // empty')
@@ -84,6 +93,18 @@ jobs:
           else
             echo "::warning::No Keycloak user matched — continuing (machine deprovision is independent)"
           fi
+
+      - name: Prepare bootstrap SSH key
+        run: |
+          if [ -n "$CS3_BOOTSTRAP_KEY" ]; then
+            printf '%s\n' "$CS3_BOOTSTRAP_KEY" > /tmp/cs3_bootstrap
+            chmod 600 /tmp/cs3_bootstrap
+            echo "BOOTSTRAP_KEY=/tmp/cs3_bootstrap" >> "$GITHUB_ENV"
+          else
+            echo "BOOTSTRAP_KEY=$HOME/.ssh/cs3_bootstrap" >> "$GITHUB_ENV"
+          fi
+        env:
+          CS3_BOOTSTRAP_KEY: ${{ secrets.CS3_BOOTSTRAP_KEY }}
 
       - name: Ansible — reverse applications, lock account, at the permanent address
         run: |
@@ -112,3 +133,7 @@ jobs:
         run: |
           echo "Delete the workspace VM in NetLab (optional snapshot for the audit window)"
           echo "and set the registry row to 'offboarded' — done by the portal callback above."
+
+      - name: Clean up temporary bootstrap key
+        if: always()
+        run: rm -f /tmp/cs3_bootstrap

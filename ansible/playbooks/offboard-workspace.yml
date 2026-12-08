@@ -37,6 +37,7 @@
       ansible.builtin.uri:
         url: "https://portal.internal.domain/api/requests/{{ request_id }}/status"
         method: POST
+        validate_certs: false
         headers:
           Content-Type: application/json
           X-Portal-Token: "{{ lookup('env', 'PORTAL_TOKEN') }}"
@@ -48,10 +49,3 @@
       delegate_to: localhost
       become: false
       run_once: true
-
-# Keycloak disable + address release + request close run from the
-# runner (localhost), not the target host — the machine may be deleted
-# right after. This is the part the workflow's python step performs:
-#   POST /api/requests/<id>/status {status: closed, released_ip: emp_ip}
-# The VM deletion itself is the operator's one manual vSphere step,
-# recorded in the request row (the design's honest manual boundary).
