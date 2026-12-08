@@ -45,6 +45,19 @@
     - { re: '^#?KbdInteractiveAuthentication.*', l: 'KbdInteractiveAuthentication no' }
   notify: restart ssh
 
+- name: Disable socket activation so ssh.service owns port 22 reliably
+  ansible.builtin.systemd:
+    name: ssh.socket
+    enabled: false
+    state: stopped
+  ignore_errors: true
+
+- name: Ensure SSH daemon is enabled and running on boot
+  ansible.builtin.systemd:
+    name: ssh
+    enabled: true
+    state: started
+
 - name: Install hardening package set
   ansible.builtin.apt:
     name:
