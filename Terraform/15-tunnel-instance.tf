@@ -35,6 +35,7 @@ net.ipv4.conf.all.accept_redirects = 0
 net.ipv4.conf.all.send_redirects = 0
 net.ipv4.conf.all.rp_filter = 0
 net.ipv4.conf.default.rp_filter = 0
+net.ipv4.conf.ens5.rp_filter = 0
 SYSCTL
 sysctl --system
 iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360
@@ -62,15 +63,10 @@ conn onprem-base
     encapsulation=yes
     fragmentation=yes
 
-conn onprem-mgmt
+conn onprem-lab
     also=onprem-base
     auto=add
-    rightsubnet=172.16.2.0/24
-
-conn onprem-workspaces
-    also=onprem-base
-    auto=add
-    rightsubnet=172.16.20.0/24
+    rightsubnets={ 172.16.2.0/24 172.16.20.0/24 }
 IPSEC_EOF
 cat > /etc/ipsec.d/onprem.secrets <<PSK_EOF
 %any %any : PSK "${var.tunnel_psk}"
