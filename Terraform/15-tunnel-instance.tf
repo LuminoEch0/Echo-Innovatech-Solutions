@@ -21,6 +21,7 @@ resource "aws_instance" "tunnel" {
 
   # Required: this box forwards between the VPC and the IPsec SA
   source_dest_check = false
+  user_data_replace_on_change = true
 
   user_data = base64encode(<<-EOF
 #!/bin/bash
@@ -38,11 +39,14 @@ net.ipv4.conf.default.rp_filter = 0
 net.ipv4.conf.ens5.rp_filter = 0
 SYSCTL
 sysctl --system
-mkdir -p /etc/systemd/networkd.conf.d
-cat <<'NETD' > /etc/systemd/networkd.conf.d/99-ipforward.conf
-[Network]
-IPForward=ipv4
-NETD
+for f in /run/systemd/network/*.network /usr/lib/systemd/network/*.network; do
+  [ -e "$f" ] || continue
+  d="/etc/systemd/network/$(basename "$f").d"
+  mkdir -p "$d"
+  printf '[Network]\nIPForward=ipv4\n' > "$d/99-ipforward.conf"
+done
+systemctl reload systemd-networkd
+sysctl -w net.ipv4.ip_forward=1
 
 cat <<'FWDUNIT' > /etc/systemd/system/enable-ip-forward.service
 [Unit]
@@ -58,6 +62,7 @@ RemainAfterExit=yes
 [Install]
 WantedBy=multi-user.target
 FWDUNIT
+
 systemctl daemon-reload
 systemctl enable --now enable-ip-forward.service
 systemctl reload systemd-networkd

@@ -29,7 +29,6 @@ dnf install -y docker
 systemctl start docker
 systemctl enable docker
 
-# Fetch public IP for OpenVPN client config generation
 # Fetch public IP via IMDSv2 (token required on AL2023)
 TOKEN=$(curl -sX PUT "http://169.254.169.254/latest/api/token" \
   -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
@@ -64,7 +63,6 @@ gpgcheck=1
 gpgkey=https://rpm.grafana.com/gpg.key
 exclude=*beta*
 REPO
-
 
 dnf install -y alloy
 
@@ -146,7 +144,7 @@ fi
 
 mkdir -p /opt/monitoring
 
-cat <<PROMCONFIG > /opt/monitoring/prometheus.yml
+cat <<'PROMCONFIG' > /opt/monitoring/prometheus.yml
 global:
   scrape_interval: 15s
 
@@ -162,9 +160,19 @@ scrape_configs:
   - job_name: 'alloy'
     static_configs:
       - targets: ['alloy:12345']
+
   - job_name: 'k3s-cluster'
     static_configs:
       - targets: ['k3s.internal.domain:9100', 'keycloak.internal.domain:9100']
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: 'k3s\.internal\.domain:9100'
+        target_label: instance
+        replacement: 'k3s-server (10.0.50.10)'
+      - source_labels: [__address__]
+        regex: 'keycloak\.internal\.domain:9100'
+        target_label: instance
+        replacement: 'keycloak (10.0.50.20)'
 
   # Dynamic discovery of web servers via the EC2 API.
   - job_name: 'web-servers'
@@ -277,10 +285,8 @@ echo '${base64gzip(replace(file("${path.module}/Grafana/legacy-dashboard.json"),
 
 echo '${base64gzip(file("${path.module}/Grafana/legacy-rules.yaml"))}' | base64 -d | gunzip \
   > /opt/grafana/provisioning/alerting/legacy-rules.yaml
-echo '${base64gzip(file("${path.module}/Grafana/legacy-rules.yaml"))}' | base64 -d | gunzip \
-  > /opt/grafana/provisioning/alerting/legacy-rules.yaml
 
-# ── ADD THESE TWO BLOCKS FOR COST DASHBOARD & ALERTING ──
+# ── Cost Governance Dashboard & Alerting ──
 echo '${base64gzip(file("${path.module}/Grafana/cost-governance.json"))}' | base64 -d | gunzip \
   > /var/lib/grafana/dashboards/cost-governance.json
 
@@ -288,7 +294,6 @@ echo '${base64gzip(file("${path.module}/Grafana/cost-rules.yaml"))}' | base64 -d
   > /opt/grafana/provisioning/alerting/cost-rules.yaml
 
 # ── Loki: S3 object store + 30-day retention via compactor ──
-# (S3 lifecycle 60d in 18-loki-storage.tf is only a disaster backstop)
 cat <<'LOKICONF' > /opt/monitoring/loki-config.yml
 auth_enabled: false
 

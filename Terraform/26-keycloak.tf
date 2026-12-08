@@ -65,7 +65,15 @@ prometheus.exporter.unix "local" { }
 
 prometheus.scrape "unix" {
   targets    = prometheus.exporter.unix.local.targets
+  forward_to = [prometheus.relabel.clean_host.receiver]
+}
+
+prometheus.relabel "clean_host" {
   forward_to = [prometheus.remote_write.monitoring.receiver]
+  rule {
+    target_label = "instance"
+    replacement  = "keycloak (${var.keycloak_ip})"
+  }
 }
 
 prometheus.remote_write "monitoring" {
@@ -76,7 +84,7 @@ prometheus.remote_write "monitoring" {
 
 local.file_match "keycloak_logs" {
   path_targets = [
-    { "__path__" = "/var/log/secure",  "job" = "keycloak-auth", "host" = "keycloak" },
+    { "__path__" = "/var/log/secure",   "job" = "keycloak-auth", "host" = "keycloak" },
     { "__path__" = "/var/log/messages", "job" = "keycloak-sys",  "host" = "keycloak" },
   ]
 }
@@ -84,6 +92,23 @@ local.file_match "keycloak_logs" {
 loki.source.file "keycloak_logs" {
   targets    = local.file_match.keycloak_logs.targets
   forward_to = [loki.write.monitoring.receiver]
+}
+
+// Logs: Keycloak IdP container logs (OIDC logins & admin events) -> Loki
+local.file_match "keycloak_container" {
+  path_targets = [
+    { "__path__" = "/var/lib/docker/containers/*/*-json.log", "job" = "keycloak-app", "host" = "keycloak" },
+  ]
+}
+
+loki.process "docker_json" {
+  stage.docker {}
+  forward_to = [loki.write.monitoring.receiver]
+}
+
+loki.source.file "keycloak_app_scrape" {
+  targets    = local.file_match.keycloak_container.targets
+  forward_to = [loki.process.docker_json.receiver]
 }
 
 loki.write "monitoring" {
@@ -108,12 +133,8 @@ SQL
 
 # ── Keycloak: latest stable, HTTPS on 8443 with a Terraform-issued
 #    self-signed cert (fresh each rebuild — same trade as the ALB) ──
-# Certs live on the host filesystem and are bind-mounted read-only
-# into the container (simpler than a docker volume for file certs):
 mkdir -p /opt/kc
 
-# Self-signed cert for the container's TLS (the CN/SAN the realm URL
-# uses; browsers self-signed-warn once, then it works for the demo)
 openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
   -keyout /opt/kc/tls.key -out /opt/kc/tls.crt \
   -subj "/CN=keycloak.internal.domain" \

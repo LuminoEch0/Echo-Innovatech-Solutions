@@ -88,33 +88,33 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable sh -s - server \
   --etcd-snapshot-schedule-cron "0 2 * * *" \
   --etcd-snapshot-retention 5
 
-# kubeconfig where the runner can copy it later (manual copy step,
-# Build Notes): /etc/rancher/k3s/k3s.yaml on this node.
-
-# ── Etcd snapshot: the single-server design's mitigation ──
-# Daily snapshot to local disk (k3s built-in) + copy to the dedicated
-# S3 bucket every day (the runner's backup job also sweeps it weekly).
-# AWS credentials come from the node's instance profile (23b file).
-
 # Node Exporter (Alloy also ships metrics; keep the scrape target the
 # monitoring stack already knows)
 curl -fsSL https://get.docker.com | sh
 docker run -d --name node-exporter --restart always --pid host \
   --network host prom/node-exporter:v1.8.2
 
-# ── Alloy: same new-host pattern as tunnel/vpn — metrics + logs ──
+# ── Alloy: metrics + host logs + k3s pod logs (HR Portal & Traefik) ──
 curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor -o /usr/share/keyrings/grafana.gpg
 echo "deb [signed-by=/usr/share/keyrings/grafana.gpg] https://apt.grafana.com stable main" \
   > /etc/apt/sources.list.d/grafana.list
 apt-get update && apt-get install -y alloy
 
 cat > /etc/alloy/config.alloy <<'ALLOYCONFIG'
-// Metrics: node metrics -> central Prometheus (same push path as tunnel)
+// Metrics: node metrics -> clean instance label -> central Prometheus
 prometheus.exporter.unix "local" { }
 
 prometheus.scrape "unix" {
   targets    = prometheus.exporter.unix.local.targets
+  forward_to = [prometheus.relabel.clean_host.receiver]
+}
+
+prometheus.relabel "clean_host" {
   forward_to = [prometheus.remote_write.monitoring.receiver]
+  rule {
+    target_label = "instance"
+    replacement  = "k3s-server (${var.k3s_server_ip})"
+  }
 }
 
 prometheus.remote_write "monitoring" {
@@ -123,8 +123,7 @@ prometheus.remote_write "monitoring" {
   }
 }
 
-// Logs: auth + syslog -> Loki (label job=cluster-server-auth joins the
-// detection families; pods ship via the monitoring Alloy instead)
+// Logs: host auth + syslog -> Loki
 local.file_match "cluster_logs" {
   path_targets = [
     { "__path__" = "/var/log/auth.log",  "job" = "cluster-server-auth", "host" = "k3s-server" },
@@ -135,6 +134,24 @@ local.file_match "cluster_logs" {
 loki.source.file "cluster_logs" {
   targets    = local.file_match.cluster_logs.targets
   forward_to = [loki.write.monitoring.receiver]
+}
+
+// Logs: k3s pod logs (HR Portal lifecycle events + Traefik ingress) -> Loki
+local.file_match "portal_pods" {
+  path_targets = [
+    { "__path__" = "/var/log/pods/portal_*/*/*.log",              "job" = "portal-app",      "host" = "k3s-server" },
+    { "__path__" = "/var/log/pods/kube-system_traefik*/*/*.log", "job" = "traefik-ingress", "host" = "k3s-server" },
+  ]
+}
+
+loki.process "k3s_cri" {
+  stage.cri {}
+  forward_to = [loki.write.monitoring.receiver]
+}
+
+loki.source.file "k3s_pods_scrape" {
+  targets    = local.file_match.portal_pods.targets
+  forward_to = [loki.process.k3s_cri.receiver]
 }
 
 loki.write "monitoring" {
@@ -158,7 +175,7 @@ spec:
         nodePort: 30080
 TRAEFIKCFG
 
-# Alloy default user can't read root-only auth logs
+# Alloy default user can't read root-only auth logs or k3s pod logs
 mkdir -p /etc/systemd/system/alloy.service.d
 printf '[Service]\nUser=root\n' > /etc/systemd/system/alloy.service.d/override.conf
 systemctl daemon-reload
@@ -239,7 +256,15 @@ prometheus.exporter.unix "local" { }
 
 prometheus.scrape "unix" {
   targets    = prometheus.exporter.unix.local.targets
+  forward_to = [prometheus.relabel.clean_host.receiver]
+}
+
+prometheus.relabel "clean_host" {
   forward_to = [prometheus.remote_write.monitoring.receiver]
+  rule {
+    target_label = "instance"
+    replacement  = "k3s-agent (${var.k3s_agent_ip})"
+  }
 }
 
 prometheus.remote_write "monitoring" {
@@ -258,6 +283,24 @@ local.file_match "cluster_logs" {
 loki.source.file "cluster_logs" {
   targets    = local.file_match.cluster_logs.targets
   forward_to = [loki.write.monitoring.receiver]
+}
+
+// Logs: k3s pod logs scheduled on agent node (HR Portal replica + Traefik) -> Loki
+local.file_match "portal_pods" {
+  path_targets = [
+    { "__path__" = "/var/log/pods/portal_*/*/*.log",              "job" = "portal-app",      "host" = "k3s-agent" },
+    { "__path__" = "/var/log/pods/kube-system_traefik*/*/*.log", "job" = "traefik-ingress", "host" = "k3s-agent" },
+  ]
+}
+
+loki.process "k3s_cri" {
+  stage.cri {}
+  forward_to = [loki.write.monitoring.receiver]
+}
+
+loki.source.file "k3s_pods_scrape" {
+  targets    = local.file_match.portal_pods.targets
+  forward_to = [loki.process.k3s_cri.receiver]
 }
 
 loki.write "monitoring" {

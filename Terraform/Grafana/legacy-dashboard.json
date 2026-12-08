@@ -24,9 +24,21 @@
       "version": "1.0.0"
     },
     {
+      "type": "datasource",
+      "id": "loki",
+      "name": "Loki",
+      "version": "1.0.0"
+    },
+    {
       "type": "panel",
       "id": "timeseries",
       "name": "Time series",
+      "version": ""
+    },
+    {
+      "type": "panel",
+      "id": "logs",
+      "name": "Logs",
       "version": ""
     }
   ],
@@ -113,7 +125,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "{__name__=\"up\", instance=\"asg-web-server-eu-central-1a\", job=\"web-servers\"}"
+              "options": "asg-web-server-eu-central-1a"
             },
             "properties": [
               {
@@ -125,7 +137,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "{__name__=\"up\", instance=\"asg-web-server-eu-central-1b\", job=\"web-servers\"}"
+              "options": "asg-web-server-eu-central-1b"
             },
             "properties": [
               {
@@ -137,12 +149,36 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "{__name__=\"up\", instance=\"localhost:9090\", job=\"prometheus\"}"
+              "options": "localhost:9090"
             },
             "properties": [
               {
                 "id": "displayName",
                 "value": "Prometheus"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "loki:3100"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Loki"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "alloy:12345"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Monitoring Alloy"
               }
             ]
           }
@@ -176,7 +212,7 @@
           "editorMode": "code",
           "expr": "up",
           "instant": false,
-          "legendFormat": "__auto",
+          "legendFormat": "{{instance}}",
           "range": true,
           "refId": "A"
         }
@@ -241,15 +277,7 @@
             ]
           }
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": ""
-            },
-            "properties": []
-          }
-        ]
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -277,9 +305,9 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "rate(node_network_receive_bytes_total{device!=\"lo\"}[5m]) + rate(node_network_transmit_bytes_total{device!=\"lo\"}[5m])",
+          "expr": "rate(node_network_receive_bytes_total{device!~\"lo|veth.*|cni0|flannel\\\\.1|docker0|br-.*\", job!=\"k3s-cluster\"}[5m]) + rate(node_network_transmit_bytes_total{device!~\"lo|veth.*|cni0|flannel\\\\.1|docker0|br-.*\", job!=\"k3s-cluster\"}[5m])",
           "instant": false,
-          "legendFormat": "__auto",
+          "legendFormat": "{{instance}} [{{device}}]",
           "range": true,
           "refId": "A"
         }
@@ -372,9 +400,9 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)",
+          "expr": "100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\", job!=\"k3s-cluster\"}[5m])) * 100)",
           "instant": false,
-          "legendFormat": "__auto",
+          "legendFormat": "{{instance}}",
           "range": true,
           "refId": "A"
         }
@@ -467,9 +495,9 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "100 * (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes))",
+          "expr": "100 * (1 - (node_memory_MemAvailable_bytes{job!=\"k3s-cluster\"} / node_memory_MemTotal_bytes{job!=\"k3s-cluster\"}))",
           "instant": false,
-          "legendFormat": "__auto",
+          "legendFormat": "{{instance}}",
           "range": true,
           "refId": "A"
         }
@@ -562,31 +590,105 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "100 * (1 - (node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"}))",
+          "expr": "100 * (1 - (node_filesystem_avail_bytes{mountpoint=\"/\", job!=\"k3s-cluster\"} / node_filesystem_size_bytes{mountpoint=\"/\", job!=\"k3s-cluster\"}))",
           "instant": false,
-          "legendFormat": "__auto",
+          "legendFormat": "{{instance}}",
           "range": true,
           "refId": "A"
         }
       ],
-      "title": "DIsk Monitoring",
+      "title": "Disk Monitoring",
       "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-main"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 23
+      },
+      "id": 6,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showCommonLabels": false,
+        "showLabels": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-main"
+          },
+          "editorMode": "code",
+          "expr": "{job=\"portal-app\"}",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "HR Portal Lifecycle Logs",
+      "type": "logs"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-main"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 23
+      },
+      "id": 7,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showCommonLabels": false,
+        "showLabels": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-main"
+          },
+          "editorMode": "code",
+          "expr": "{job=~\"traefik-ingress|keycloak-app\"}",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Traefik Ingress & Keycloak Logs",
+      "type": "logs"
     }
   ],
-  "refresh": "",
+  "refresh": "30s",
   "schemaVersion": 39,
   "tags": [],
   "templating": {
     "list": []
   },
   "time": {
-    "from": "2026-09-25T17:16:44.268Z",
-    "to": "2026-09-25T17:26:44.268Z"
+    "from": "now-15m",
+    "to": "now"
   },
   "timepicker": {},
   "timezone": "browser",
   "title": "Echo-Innovatech Web Tier",
   "uid": "ffzc4avy0zc3kb",
-  "version": 12,
+  "version": 14,
   "weekStart": ""
 }
