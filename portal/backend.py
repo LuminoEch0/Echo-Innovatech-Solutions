@@ -11,7 +11,9 @@
 #   · Append-only audit rows; every state change keyed by run id.
 # ============================================================
 import os
+import sys
 import json
+import logging
 import secrets
 from datetime import datetime, timezone
 
@@ -19,6 +21,30 @@ import psycopg2
 import psycopg2.extras
 import requests
 from flask import Flask, request, jsonify, render_template, redirect, url_for, abort, session
+from flask import request as _rq
+import urllib3
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+
+class FlushingStreamHandler(logging.StreamHandler):
+    def emit(self, record):
+        super().emit(record)
+        self.flush()
+
+
+handler = FlushingStreamHandler(sys.stdout)
+handler.setFormatter(
+    logging.Formatter(
+        fmt="%(asctime)s [%(levelname)s] [hr-portal] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+)
+
+logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+app_logger = logging.getLogger("hr-portal")
+app_logger.setLevel(logging.INFO)
+
 
 # ── Configuration (injected by the pod manifest; see portal-deploy) ──
 DB_HOST = os.environ["DB_HOST"]
@@ -44,7 +70,8 @@ SEGMENT = "172.16.20"
 PORTAL_TOKEN = os.environ.get("PORTAL_TOKEN", "")  # shared secret for the runner's callbacks
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("PORTAL_SECRET_KEY") 
+app.secret_key = os.environ.get("PORTAL_SECRET_KEY")
+
 
 def db():
     return psycopg2.connect(
@@ -89,9 +116,6 @@ def token_roles(user):
     """Map the Keycloak group list to the portal's role names."""
     groups = user.get("groups", []) or []
     return [g.split("/")[-1] for g in groups] if groups else []
-
-
-from flask import request as _rq
 
 
 def current_user():
@@ -152,6 +176,7 @@ def index():
     conn.close()
     return render_template("index.html", user=user, requests=requests_rows)
 
+
 @app.route("/callback")
 def callback():
     tok = requests.post(
@@ -165,6 +190,7 @@ def callback():
         return render_template("error.html", msg="Login failed"), 401
     session["token"] = tok["access_token"]
     return redirect(url_for("index"))
+
 
 @app.route("/onboard", methods=["GET", "POST"])
 def onboard():
@@ -193,7 +219,7 @@ def onboard():
             )
             emp_id = cur.fetchone()[0]
 
-# 2. registry row FIRST (pool minus registry = free — no double-book)
+            # 2. registry row FIRST (pool minus registry = free — no double-book)
             cur.execute(
                 "INSERT INTO workspace_registry (address, employee_id, status, request_id) "
                 "VALUES (%s,%s,'in-progress',%s) "
@@ -252,6 +278,18 @@ def onboard():
         )
     conn.commit()
     conn.close()
+
+    app_logger.info(
+        "ONBOARD_REQUESTED | requested_by=%s | employee=%s (%s) | username=%s | role=%s | workspace_ip=%s | request_id=%s | run_id=%s | status=workflow_dispatched",
+        user.get("email") or user["preferred_username"],
+        emp["name"],
+        emp["email"],
+        emp["username"],
+        emp["role"],
+        chosen_ip,
+        req_id,
+        run.get("id"),
+    )
 
     return redirect(url_for("index"))
 
@@ -314,6 +352,17 @@ def offboard():
     conn.commit()
     conn.close()
 
+    app_logger.info(
+        "OFFBOARD_REQUESTED | requested_by=%s | employee=%s (%s) | role=%s | workspace_ip=%s | request_id=%s | run_id=%s | status=workflow_dispatched",
+        user.get("email") or user["preferred_username"],
+        row[2],
+        row[3],
+        row[1],
+        row[0],
+        req_id,
+        run.get("id"),
+    )
+
     audit("offboard-dispatch", user["preferred_username"], {"request": req_id, "ip": row[0], "run": run.get("id")})
     return redirect(url_for("index"))
 
@@ -325,12 +374,19 @@ def request_status(req_id):
         abort(401)
     body = request.get_json(force=True)
 
+    app_logger.info(
+        "LIFECYCLE_STATUS_UPDATE | request_id=%s | status=%s | host=%s",
+        req_id,
+        body.get("status", "unknown"),
+        body.get("host"),
+    )
+
     conn = db()
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO audit_events (event, actor, detail, at) VALUES (%s,%s,%s,now())",
             (body.get("status", "unknown"), "pipeline",
-             json.dumps({"request": req_id, "host": body.get("host") })),
+             json.dumps({"request": req_id, "host": body.get("host")})),
         )
         if body.get("status") in ("closed",):
             cur.execute("UPDATE lifecycle_requests SET status='closed' WHERE id=%s", (req_id,))
@@ -346,7 +402,7 @@ def request_status(req_id):
                         "WHERE employee_id=%s AND status='live'", (emp_id,))
                     cur.execute(
                         "UPDATE employees SET status='offboarded' WHERE id=%s", (emp_id,))
-                # kind == 'onboard': the converged callback already set 'live' — nothing to release 
+                # kind == 'onboard': the converged callback already set 'live' — nothing to release
         elif body.get("status") == "converged":
             cur.execute(
                 "UPDATE lifecycle_requests SET status='converged' WHERE id=%s", (req_id,))
